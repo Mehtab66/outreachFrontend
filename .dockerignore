@@ -1,6 +1,15 @@
 node_modules
 dist
+.git
 .env
 .env.*
-.git
 *.log
+*.pem
+*.key
+*.p12
+*.pfx
+*.npmrc
+credentials/
+credentials.*
+service-account*.json
+secrets/
