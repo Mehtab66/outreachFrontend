@@ -1,0 +1,90 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Plus, Send } from 'lucide-react';
+import { api } from '../api.js';
+import { useLoad, Loading, ErrorBox, Empty, CampaignBadge, Modal, Field, useToast } from '../components/ui.jsx';
+import { num, pct, timeAgo } from '../utils.js';
+
+const DEFAULT_STEPS = [
+  {
+    delay_days: 0,
+    subject: '{Quick|Short} question, {{first_name}}',
+    body: `Hi {{first_name|there}},\n\nI noticed {{company}} is ... and thought this might be useful.\n\nWe built [Your Product](https://yourproduct.com) to help teams like yours ...\n\nWould you be open to a quick 15-minute chat this week?`,
+    thread_reply: true,
+  },
+  { delay_days: 3, subject: '', body: `Hi {{first_name|there}},\n\nJust bumping this up in case it got buried. Worth a quick chat?`, thread_reply: true },
+  { delay_days: 4, subject: '', body: `Hi {{first_name|there}},\n\nI don't want to clutter your inbox, so this is my last note. If now isn't the right time, no worries at all.\n\nIf it ever becomes a priority, just reply here.`, thread_reply: true },
+];
+
+export default function Campaigns() {
+  const { data, loading, error } = useLoad(() => api.get('/campaigns'), []);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const navigate = useNavigate();
+  const toast = useToast();
+
+  async function create(e) {
+    e?.preventDefault();
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      const c = await api.post('/campaigns', { name, timezone: tz, steps: DEFAULT_STEPS });
+      navigate(`/campaigns/${c.id}?tab=sequence`);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div><h1>Campaigns</h1><p>Each campaign is a sequence: a first email and automatic follow-ups.</p></div>
+        <button className="btn primary" onClick={() => setCreating(true)}><Plus size={15} />New campaign</button>
+      </div>
+      <ErrorBox error={error} />
+      {loading ? <Loading /> : !data?.length ? (
+        <div className="card"><Empty icon={Send} title="No campaigns yet" action={<button className="btn primary" onClick={() => setCreating(true)}><Plus size={15} />New campaign</button>}>
+          Create your first campaign. We'll pre-fill a 3-email sequence you can edit.
+        </Empty></div>
+      ) : (
+        <div className="card table-wrap">
+          <table>
+            <thead><tr>
+              <th>Campaign</th><th>Status</th><th className="num">Contacts</th><th className="num">Sent</th>
+              <th className="num">Opened</th><th className="num">Clicked</th><th className="num">Replied</th><th className="num">Bounced</th>
+            </tr></thead>
+            <tbody>
+              {data.map((c) => {
+                const s = c.stats;
+                return (
+                  <tr key={c.id} className="clickable" onClick={() => navigate(`/campaigns/${c.id}`)}>
+                    <td><div className="person"><b>{c.name}</b><span>{c.step_count} email{c.step_count === 1 ? '' : 's'} · updated {timeAgo(c.updated_at)}</span></div></td>
+                    <td><CampaignBadge status={c.status} /></td>
+                    <td className="num">{num(s.enrolled)}</td>
+                    <td className="num">{num(s.emails_sent)}</td>
+                    <td className="num">{pct(s.opened, s.contacted)}</td>
+                    <td className="num">{pct(s.clicked, s.contacted)}</td>
+                    <td className="num"><b>{pct(s.replied, s.contacted)}</b></td>
+                    <td className="num">{pct(s.bounced, s.contacted)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {creating && (
+        <Modal title="New campaign" onClose={() => setCreating(false)} footer={<>
+          <button className="btn" onClick={() => setCreating(false)}>Cancel</button>
+          <button className="btn primary" onClick={create} disabled={!name.trim()}>Create campaign</button>
+        </>}>
+          <form onSubmit={create}>
+            <Field label="Campaign name" hint="Only you see this. e.g. 'SaaS founders — Dec launch'">
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+            </Field>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

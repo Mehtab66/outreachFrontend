@@ -1,0 +1,587 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft, Play, Pause, UserPlus, Plus, Trash2, Eye, Save, FlaskConical, Search, Upload, CheckCircle2, Circle, MoreHorizontal, Clock,
+} from 'lucide-react';
+import { api, qs } from '../api.js';
+import {
+  useLoad, Loading, ErrorBox, Empty, CampaignBadge, Badge, Modal, Field, Check, Alert, Pager, useToast, useDebounced, Stat,
+} from '../components/ui.jsx';
+import { ActivityFeed } from '../components/Activity.jsx';
+import ActivityChart from '../components/ActivityChart.jsx';
+import { num, pct, timeAgo, fmtDate, fullName, TIMEZONES, DAYS } from '../utils.js';
+
+const VARIABLES = ['first_name', 'last_name', 'company', 'title', 'website', 'sender_name'];
+
+export default function CampaignDetail() {
+  const { id } = useParams();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') || 'overview';
+  const setTab = (t) => setParams({ tab: t });
+  const campaign = useLoad(() => api.get(`/campaigns/${id}`), [id]);
+  const [adding, setAdding] = useState(false);
+  const toast = useToast();
+
+  if (campaign.loading && !campaign.data) return <div className="page"><Loading /></div>;
+  if (campaign.error) return <div className="page"><ErrorBox error={campaign.error} /></div>;
+  const c = campaign.data;
+
+  async function toggle() {
+    try {
+      const next = await api.post(`/campaigns/${id}/${c.status === 'active' ? 'pause' : 'start'}`);
+      campaign.setData({ ...c, ...next });
+      toast(next.status === 'active' ? 'Campaign is running. Emails go out inside your sending window.' : 'Campaign paused');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
+  const checklist = [
+    { ok: c.steps.length > 0, label: 'Write your emails', tab: 'sequence' },
+    { ok: c.mailbox_ids.length > 0, label: 'Choose mailboxes to send from', tab: 'settings' },
+    { ok: c.stats.enrolled > 0, label: 'Add contacts', action: () => setAdding(true) },
+  ];
+
+  return (
+    <div className="page">
+      <Link to="/campaigns" className="muted small row" style={{ marginBottom: 10 }}><ArrowLeft size={14} />All campaigns</Link>
+      <div className="page-head">
+        <div>
+          <div className="row"><h1>{c.name}</h1><CampaignBadge status={c.status} /></div>
+          <p>{c.steps.length} email{c.steps.length === 1 ? '' : 's'} · sends {c.send_days.map((d) => DAYS[d]).join(', ')} {c.start_hour}:00–{c.end_hour}:00 ({c.timezone})</p>
+        </div>
+        <div className="row">
+          <button className="btn" onClick={() => setAdding(true)}><UserPlus size={15} />Add contacts</button>
+          {c.status !== 'completed' && (
+            <button className={`btn ${c.status === 'active' ? '' : 'primary'}`} onClick={toggle}>
+              {c.status === 'active' ? <><Pause size={15} />Pause</> : <><Play size={15} />{c.status === 'draft' ? 'Launch' : 'Resume'}</>}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {c.status === 'paused' && c.paused_reason && <Alert type="warn">{c.paused_reason}</Alert>}
+      {c.status === 'completed' && <Alert type="ok">Everyone in this campaign has finished the sequence. Add more contacts to start it again.</Alert>}
+      {c.status === 'draft' && (
+        <div className="card mb"><div className="card-body">
+          <h3 style={{ marginBottom: 10 }}>Before you launch</h3>
+          {checklist.map((s) => (
+            <div key={s.label} className="row" style={{ marginBottom: 6 }}>
+              {s.ok ? <CheckCircle2 size={17} color="var(--green)" /> : <Circle size={17} color="var(--text-3)" />}
+              {s.ok ? <span className="muted">{s.label}</span> : (
+                <a href="#" onClick={(e) => { e.preventDefault(); s.action ? s.action() : setTab(s.tab); }}>{s.label}</a>
+              )}
+            </div>
+          ))}
+        </div></div>
+      )}
+
+      <div className="tabs">
+        {[['overview', 'Overview'], ['contacts', `Contacts (${num(c.stats.enrolled)})`], ['sequence', 'Sequence'], ['settings', 'Settings']].map(([k, l]) => (
+          <button key={k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </div>
+
+      {tab === 'overview' && <Overview c={c} />}
+      {tab === 'contacts' && <ContactsTab c={c} onChange={campaign.reload} onAdd={() => setAdding(true)} />}
+      {tab === 'sequence' && <SequenceTab c={c} onSaved={(d) => campaign.setData({ ...c, ...d })} />}
+      {tab === 'settings' && <SettingsTab c={c} onSaved={(d) => campaign.setData({ ...c, ...d })} />}
+
+      {adding && <AddContactsModal c={c} onClose={() => setAdding(false)} onDone={() => { setAdding(false); campaign.reload(); }} />}
+    </div>
+  );
+}
+
+/* ================= Overview ================= */
+function Overview({ c }) {
+  const s = c.stats;
+  const series = useLoad(() => api.get(`/stats/overview?days=30&campaign_id=${c.id}`), [c.id]);
+  const activity = useLoad(() => api.get(`/activity?limit=30&campaign_id=${c.id}`), [c.id]);
+  const base = s.contacted || 0;
+  const funnel = [
+    ['Contacted', s.contacted, s.enrolled],
+    ['Opened', s.opened, base],
+    ['Clicked', s.clicked, base],
+    ['Replied', s.replied, base],
+    ['Bounced', s.bounced, base],
+    ['Unsubscribed', s.unsubscribed, base],
+  ];
+  return (
+    <>
+      <div className="stats">
+        <Stat label="Contacts" value={num(s.enrolled)} sub={`${num(s.active)} still in sequence`} />
+        <Stat label="Emails sent" value={num(s.emails_sent)} sub={`${num(s.contacted)} people`} />
+        <Stat label="Open rate" value={pct(s.opened, base)} sub={`${num(s.opened)} people`} />
+        <Stat label="Reply rate" value={pct(s.replied, base)} sub={`${num(s.replied)} people`} />
+        <Stat label="Bounce rate" value={pct(s.bounced, base)} sub={`limit ${c.max_bounce_rate}%`} />
+      </div>
+      <div className="grid grid-2 mb">
+        <div className="card">
+          <div className="card-head"><h2>Funnel</h2><span className="faint small">% of people contacted</span></div>
+          <div className="card-body funnel">
+            {funnel.map(([label, v, of]) => (
+              <div className="funnel-row" key={label}>
+                <span>{label}</span>
+                <div className="funnel-bar"><div style={{ width: of ? `${(v / of) * 100}%` : 0, background: label === 'Bounced' ? 'var(--red)' : label === 'Unsubscribed' ? 'var(--amber)' : undefined }} /></div>
+                <span className="v"><b>{num(v)}</b> · {pct(v, of)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-head"><h2>By email in the sequence</h2></div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Email</th><th className="num">Sent</th><th className="num">Opened</th><th className="num">Clicked</th><th className="num">Replied</th><th className="num">Bounced</th></tr></thead>
+              <tbody>
+                {(c.step_stats || []).map((r) => (
+                  <tr key={r.step_number}>
+                    <td><b>#{r.step_number}</b> <span className="faint">{r.step_number === 1 ? 'First email' : 'Follow-up'}</span></td>
+                    <td className="num">{num(r.sent)}</td>
+                    <td className="num">{pct(r.opened, r.sent)}</td>
+                    <td className="num">{pct(r.clicked, r.sent)}</td>
+                    <td className="num"><b>{num(r.replied)}</b></td>
+                    <td className="num">{num(r.bounced)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-main">
+        <div className="card">
+          <div className="card-head"><h2>Last 30 days</h2></div>
+          <div className="card-body">{series.data ? <ActivityChart data={series.data.series} /> : <Loading />}</div>
+        </div>
+        <div className="card">
+          <div className="card-head"><h2>Activity</h2></div>
+          <div className="card-body tight" style={{ maxHeight: 340, overflowY: 'auto' }}>
+            {activity.data?.length ? <ActivityFeed events={activity.data} showCampaign={false} /> : <p className="muted" style={{ padding: 18 }}>No activity yet.</p>}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/* ================= Contacts in campaign ================= */
+const FILTERS = [
+  ['all', 'All', 'enrolled'], ['active', 'In sequence', 'active'], ['not_opened', 'Not opened'], ['opened_no_reply', 'Opened, no reply'],
+  ['clicked', 'Clicked', 'clicked'], ['replied', 'Replied', 'replied'], ['bounced', 'Bounced', 'bounced'],
+  ['unsubscribed', 'Unsubscribed', 'unsubscribed'], ['completed', 'Finished', 'completed'], ['failed', 'Failed', 'failed'],
+];
+
+function ContactsTab({ c, onChange, onAdd }) {
+  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const q = useDebounced(search);
+  const list = useLoad(() => api.get(`/campaigns/${c.id}/enrollments${qs({ filter, search: q, page })}`), [c.id, filter, q, page]);
+  const [menu, setMenu] = useState(null);
+  const toast = useToast();
+  const total = c.steps.length;
+
+  async function act(e, action) {
+    setMenu(null);
+    if (action === 'remove' && !confirm(`Remove ${e.email} from this campaign?`)) return;
+    try {
+      await api.post(`/campaigns/${c.id}/enrollments/${e.id}/${action}`);
+      list.reload(); onChange();
+    } catch (err) { toast(err.message, 'error'); }
+  }
+
+  return (
+    <>
+      <div className="row wrap mb">
+        <div className="chips">
+          {FILTERS.map(([k, label, statKey]) => (
+            <button key={k} className={`chip ${filter === k ? 'on' : ''}`} onClick={() => { setFilter(k); setPage(1); }}>
+              {label}{statKey && <span className="n">{num(c.stats[statKey])}</span>}
+            </button>
+          ))}
+        </div>
+        <div className="spacer" />
+        <div className="search-wrap" style={{ width: 240 }}>
+          <Search size={15} />
+          <input className="input search" placeholder="Search contacts" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        </div>
+      </div>
+      <div className="card">
+        {list.loading && !list.data ? <Loading /> : !list.data?.rows.length ? (
+          <Empty title={filter === 'all' ? 'No contacts in this campaign' : 'Nobody here'} action={filter === 'all' && <button className="btn primary" onClick={onAdd}><UserPlus size={15} />Add contacts</button>}>
+            {filter === 'all' ? 'Add contacts to start sending.' : 'No contacts match this filter yet.'}
+          </Empty>
+        ) : (
+          <>
+            <div className="table-wrap">
+              <table>
+                <thead><tr>
+                  <th>Contact</th><th>Status</th><th>Progress</th><th>Last sent</th><th>Next email</th>
+                  <th className="num">Opens</th><th className="num">Clicks</th><th>Sending from</th><th />
+                </tr></thead>
+                <tbody>
+                  {list.data.rows.map((e) => (
+                    <tr key={e.id}>
+                      <td><Link to={`/contacts/${e.contact_id}`} className="person"><b>{fullName(e)}</b><span>{e.email}{e.company ? ` · ${e.company}` : ''}</span></Link></td>
+                      <td>
+                        <Badge status={e.status} />
+                        {e.replied_at && e.status !== 'replied' && <> <Badge color="green">replied</Badge></>}
+                        {e.status === 'bounced' && e.bounce_reason && <div className="faint small truncate" style={{ maxWidth: 200 }} title={e.bounce_reason}>{e.bounce_reason}</div>}
+                      </td>
+                      <td className="nowrap">{e.current_step} / {total}</td>
+                      <td className="nowrap" title={fmtDate(e.last_sent_at)}>{timeAgo(e.last_sent_at)}</td>
+                      <td className="nowrap" title={fmtDate(e.next_send_at)}>{e.status === 'active' && e.next_send_at ? timeAgo(e.next_send_at) : '—'}</td>
+                      <td className="num" title={e.last_opened_at ? `Last opened ${fmtDate(e.last_opened_at)}` : 'Not opened'}>
+                        {e.opens ? <b>{e.opens}</b> : <span className="faint">0</span>}
+                      </td>
+                      <td className="num">{e.clicks ? <b>{e.clicks}</b> : <span className="faint">0</span>}</td>
+                      <td className="faint small">{e.mailbox_email || '—'}</td>
+                      <td style={{ position: 'relative' }}>
+                        <button className="icon-btn" onClick={() => setMenu(menu === e.id ? null : e.id)}><MoreHorizontal size={16} /></button>
+                        {menu === e.id && (
+                          <RowMenu onClose={() => setMenu(null)} items={[
+                            e.status === 'active' && ['Pause for this person', () => act(e, 'pause')],
+                            ['paused', 'failed', 'stopped'].includes(e.status) && ['Resume', () => act(e, 'resume')],
+                            !e.replied_at && ['Mark as replied (stops follow-ups)', () => act(e, 'mark-replied')],
+                            ['Remove from campaign', () => act(e, 'remove'), true],
+                          ].filter(Boolean)} />
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={page} limit={list.data.limit} total={list.data.total} onPage={setPage} />
+          </>
+        )}
+      </div>
+    </>
+  );
+}
+
+function RowMenu({ items, onClose }) {
+  const ref = useRef();
+  useEffect(() => {
+    const h = (ev) => ref.current && !ref.current.contains(ev.target) && onClose();
+    setTimeout(() => document.addEventListener('mousedown', h));
+    return () => document.removeEventListener('mousedown', h);
+  }, [onClose]);
+  return (
+    <div ref={ref} className="card" style={{ position: 'absolute', right: 10, top: 36, zIndex: 10, minWidth: 230, padding: 4, boxShadow: 'var(--shadow-lg)' }}>
+      {items.map(([label, fn, danger]) => (
+        <button key={label} className={`btn ghost sm ${danger ? 'danger' : ''}`} style={{ width: '100%', justifyContent: 'flex-start' }} onClick={fn}>{label}</button>
+      ))}
+    </div>
+  );
+}
+
+/* ================= Sequence editor ================= */
+function SequenceTab({ c, onSaved }) {
+  const [steps, setSteps] = useState(c.steps.length ? c.steps.map((s) => ({ ...s })) : [{ delay_days: 0, subject: '', body: '', thread_reply: true }]);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [testing, setTesting] = useState(null);
+  const refs = useRef({});
+  const toast = useToast();
+
+  const update = (i, patch) => { setSteps((s) => s.map((x, j) => (j === i ? { ...x, ...patch } : x))); setDirty(true); };
+  const insertVar = (i, field, v) => {
+    const el = refs.current[`${i}-${field}`];
+    const token = `{{${v}}}`;
+    const val = steps[i][field] || '';
+    const pos = el ? el.selectionStart : val.length;
+    update(i, { [field]: val.slice(0, pos) + token + val.slice(pos) });
+    setTimeout(() => { if (el) { el.focus(); el.selectionStart = el.selectionEnd = pos + token.length; } });
+  };
+
+  async function save() {
+    setSaving(true);
+    try {
+      const d = await api.put(`/campaigns/${c.id}`, { steps });
+      onSaved(d); setSteps(d.steps.map((s) => ({ ...s }))); setDirty(false);
+      toast('Sequence saved');
+      return true;
+    } catch (err) { toast(err.message, 'error'); return false; } finally { setSaving(false); }
+  }
+
+  async function openPreview(stepNumber) {
+    if (dirty && !(await save())) return;
+    try { setPreview({ step: stepNumber, ...(await api.get(`/campaigns/${c.id}/preview?step=${stepNumber}`)) }); } catch (err) { toast(err.message, 'error'); }
+  }
+
+  return (
+    <div className="grid grid-main">
+      <div>
+        {c.status === 'active' && <Alert type="info">This campaign is running. Changes apply to emails that haven't been sent yet.</Alert>}
+        <div className="seq">
+          {steps.map((s, i) => (
+            <div key={i}>
+              {i > 0 && (
+                <div className="seq-wait">
+                  <Clock size={15} /> Wait
+                  <input className="input" type="number" min="0" value={s.delay_days} onChange={(e) => update(i, { delay_days: e.target.value })} />
+                  days, then if no reply:
+                </div>
+              )}
+              {i === 0 && <div className="faint small" style={{ marginBottom: 8 }}>Sent as soon as a contact is added (inside your sending window)</div>}
+              <div className="seq-step">
+                <div className="seq-step-head">
+                  <div className="step-num">{i + 1}</div>
+                  <b>{i === 0 ? 'First email' : `Follow-up ${i}`}</b>
+                  <div className="spacer" />
+                  <button className="btn sm ghost" onClick={() => openPreview(i + 1)}><Eye size={14} />Preview</button>
+                  <button className="btn sm ghost" onClick={async () => { if (dirty && !(await save())) return; setTesting(i + 1); }}><FlaskConical size={14} />Send test</button>
+                  {steps.length > 1 && <button className="icon-btn" title="Delete step" onClick={() => { setSteps(steps.filter((_, j) => j !== i)); setDirty(true); }}><Trash2 size={15} /></button>}
+                </div>
+                <div className="card-body">
+                  {i > 0 && (
+                    <Check checked={s.thread_reply} onChange={(v) => update(i, { thread_reply: v })}
+                      label="Send as a reply in the same thread" hint='Subject becomes "Re: <first subject>". Usually gets more replies.' />
+                  )}
+                  {(i === 0 || !s.thread_reply) && (
+                    <Field label="Subject">
+                      <input className="input" ref={(el) => (refs.current[`${i}-subject`] = el)} value={s.subject} onChange={(e) => update(i, { subject: e.target.value })} placeholder="Quick question, {{first_name}}" />
+                    </Field>
+                  )}
+                  <Field label="Body">
+                    <textarea className="textarea" rows={9} ref={(el) => (refs.current[`${i}-body`] = el)} value={s.body} onChange={(e) => update(i, { body: e.target.value })} />
+                    <div className="vars">
+                      {VARIABLES.map((v) => <button key={v} type="button" className="var-btn" onClick={() => insertVar(i, 'body', v)}>{`{{${v}}}`}</button>)}
+                    </div>
+                  </Field>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="row mt">
+          <button className="btn" onClick={() => { setSteps([...steps, { delay_days: 3, subject: '', body: '', thread_reply: true }]); setDirty(true); }}><Plus size={15} />Add follow-up</button>
+          <div className="spacer" />
+          {dirty && <span className="faint small">Unsaved changes</span>}
+          <button className="btn primary" onClick={save} disabled={saving || !dirty}><Save size={15} />{saving ? 'Saving…' : 'Save sequence'}</button>
+        </div>
+      </div>
+
+      <div>
+        <div className="card" style={{ position: 'sticky', top: 20 }}>
+          <div className="card-head"><h2>Writing tips</h2></div>
+          <div className="card-body small" style={{ lineHeight: 1.65 }}>
+            <p style={{ marginTop: 0 }}><b>Variables:</b> <code>{'{{first_name}}'}</code> is replaced by each contact's data. Add a fallback with a pipe: <code>{'{{first_name|there}}'}</code>. Any extra CSV column works too, e.g. <code>{'{{industry}}'}</code>.</p>
+            <p><b>Spintax:</b> <code>{'{Hi|Hello|Hey}'}</code> picks one at random, so emails aren't identical.</p>
+            <p><b>Links:</b> paste a URL, or write <code>[text](https://url)</code>. Links are click-tracked.</p>
+            <p><b>Signature</b> and an unsubscribe link are added automatically (set them in Mailboxes and Settings).</p>
+            <p style={{ marginBottom: 0 }}><b>Deliverability:</b> keep it short and plain, 1–2 links max, no images or attachments, and ask one simple question.</p>
+          </div>
+        </div>
+      </div>
+
+      {preview && (
+        <Modal wide title={`Preview: email ${preview.step}`} onClose={() => setPreview(null)}>
+          {preview.missing.length > 0 && <Alert type="warn">This contact has no value for: {preview.missing.map((m) => <code key={m} style={{ marginRight: 4 }}>{m}</code>)}. Add a fallback like <code>{`{{${preview.missing[0]}|...}}`}</code>.</Alert>}
+          <div className="email-preview">
+            <div className="email-preview-head">
+              <div><span className="faint">From:</span> {preview.from || <i className="faint">no mailbox selected</i>}</div>
+              <div><span className="faint">To:</span> {fullName(preview.contact)} &lt;{preview.contact.email}&gt;</div>
+              <div><span className="faint">Subject:</span> <b>{preview.step > 1 && steps[preview.step - 1]?.thread_reply ? `Re: ${preview.subject || '(first email subject)'}` : preview.subject}</b></div>
+            </div>
+            <div className="email-preview-body" dangerouslySetInnerHTML={{ __html: preview.html }} />
+          </div>
+          <p className="faint small">Shown with the first contact in this campaign (or sample data). Spintax picks change every time.</p>
+        </Modal>
+      )}
+      {testing && <TestSendModal c={c} step={testing} onClose={() => setTesting(null)} />}
+    </div>
+  );
+}
+
+function TestSendModal({ c, step, onClose }) {
+  const [to, setTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  async function send() {
+    setBusy(true);
+    try { await api.post(`/campaigns/${c.id}/test`, { to, step }); toast(`Test sent to ${to}`); onClose(); } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title={`Send test of email ${step}`} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" onClick={send} disabled={busy || !to}>{busy ? 'Sending…' : 'Send test'}</button>
+    </>}>
+      <Field label="Send to" hint="Uses the first contact's data and your first selected mailbox. Test emails aren't tracked.">
+        <input className="input" type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@gmail.com" autoFocus />
+      </Field>
+    </Modal>
+  );
+}
+
+/* ================= Settings ================= */
+function SettingsTab({ c, onSaved }) {
+  const [s, setS] = useState({
+    name: c.name, timezone: c.timezone, send_days: c.send_days, start_hour: c.start_hour, end_hour: c.end_hour,
+    track_opens: c.track_opens, track_clicks: c.track_clicks, stop_on_reply: c.stop_on_reply, include_unsubscribe: c.include_unsubscribe,
+    unsubscribe_text: c.unsubscribe_text, max_bounce_rate: c.max_bounce_rate, mailbox_ids: c.mailbox_ids,
+  });
+  const mailboxes = useLoad(() => api.get('/mailboxes'), []);
+  const [saving, setSaving] = useState(false);
+  const toast = useToast();
+  const navigate = useNavigate();
+  const set = (patch) => setS((x) => ({ ...x, ...patch }));
+  const toggleIn = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v].sort((a, b) => a - b));
+
+  async function save() {
+    setSaving(true);
+    try { onSaved(await api.put(`/campaigns/${c.id}`, { ...s, max_bounce_rate: Number(s.max_bounce_rate) })); toast('Settings saved'); } catch (err) { toast(err.message, 'error'); } finally { setSaving(false); }
+  }
+  async function remove() {
+    if (!confirm(`Delete "${c.name}" and all its stats? This can't be undone.`)) return;
+    await api.del(`/campaigns/${c.id}`);
+    navigate('/campaigns');
+  }
+
+  return (
+    <div className="grid grid-2">
+      <div className="card"><div className="card-body">
+        <Field label="Campaign name"><input className="input" value={s.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+        <div className="form-section">Send from</div>
+        {mailboxes.data?.length ? mailboxes.data.map((m) => (
+          <Check key={m.id} checked={s.mailbox_ids.includes(m.id)} onChange={() => set({ mailbox_ids: toggleIn(s.mailbox_ids, m.id) })}
+            label={`${m.from_name || m.name} <${m.email}>`} hint={`${m.effective_limit}/day${m.is_active ? '' : ' · disabled'}${m.last_error ? ' · has an error' : ''}`} />
+        )) : <Alert type="warn">No mailboxes yet. <Link to="/mailboxes">Add one first</Link>.</Alert>}
+        <p className="hint">With several mailboxes, new contacts are spread across them. Follow-ups always come from the same mailbox as the first email.</p>
+
+        <div className="form-section">Sending window</div>
+        <Field label="Timezone" hint="Use your recipients' timezone, so emails land during their workday.">
+          <select className="select" value={s.timezone} onChange={(e) => set({ timezone: e.target.value })}>
+            {TIMEZONES.map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </Field>
+        <Field label="Days">
+          <div className="day-pick">
+            {DAYS.map((d, i) => <button type="button" key={d} className={s.send_days.includes(i) ? 'on' : ''} onClick={() => set({ send_days: toggleIn(s.send_days, i) })}>{d}</button>)}
+          </div>
+        </Field>
+        <div className="form-grid">
+          <Field label="From">
+            <select className="select" value={s.start_hour} onChange={(e) => set({ start_hour: Number(e.target.value) })}>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}
+            </select>
+          </Field>
+          <Field label="Until">
+            <select className="select" value={s.end_hour} onChange={(e) => set({ end_hour: Number(e.target.value) })}>
+              {Array.from({ length: 24 }, (_, h) => h + 1).map((h) => <option key={h} value={h}>{h === 24 ? '24:00 (midnight)' : `${String(h).padStart(2, '0')}:00`}</option>)}
+            </select>
+          </Field>
+        </div>
+      </div></div>
+
+      <div>
+        <div className="card mb"><div className="card-body">
+          <div className="form-section" style={{ marginTop: 0 }}>Tracking</div>
+          <Check checked={s.track_opens} onChange={(v) => set({ track_opens: v })} label="Track opens" hint="Adds an invisible 1×1 image. Turning this off can slightly improve deliverability." />
+          <Check checked={s.track_clicks} onChange={(v) => set({ track_clicks: v })} label="Track link clicks" hint="Links go through your tracking domain first." />
+          <div className="form-section">Behaviour</div>
+          <Check checked={s.stop_on_reply} onChange={(v) => set({ stop_on_reply: v })} label="Stop follow-ups when someone replies" hint="Also stops them in your other campaigns. Out-of-office replies don't count." />
+          <Check checked={s.include_unsubscribe} onChange={(v) => set({ include_unsubscribe: v })} label="Include an unsubscribe link" hint="Strongly recommended, and legally required in many countries." />
+          {s.include_unsubscribe && <Field label="Unsubscribe link text"><input className="input" value={s.unsubscribe_text} onChange={(e) => set({ unsubscribe_text: e.target.value })} /></Field>}
+          <Field label="Auto-pause if bounce rate goes above (%)" hint="Checked after 20 emails. Protects your domain's reputation.">
+            <input className="input" type="number" min="1" max="100" step="0.5" value={s.max_bounce_rate} onChange={(e) => set({ max_bounce_rate: e.target.value })} />
+          </Field>
+          <button className="btn primary" onClick={save} disabled={saving}><Save size={15} />{saving ? 'Saving…' : 'Save settings'}</button>
+        </div></div>
+        <div className="card"><div className="card-body row">
+          <div><h3>Delete campaign</h3><p className="faint small" style={{ margin: '4px 0 0' }}>Removes the campaign and its stats. Contacts stay.</p></div>
+          <div className="spacer" />
+          <button className="btn danger" onClick={remove}><Trash2 size={15} />Delete</button>
+        </div></div>
+      </div>
+    </div>
+  );
+}
+
+/* ================= Add contacts ================= */
+function AddContactsModal({ c, onClose, onDone }) {
+  const [mode, setMode] = useState('csv');
+  const [tag, setTag] = useState('');
+  const [file, setFile] = useState(null);
+  const [importTag, setImportTag] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const tags = useLoad(() => api.get('/contacts/tags'), []);
+  const toast = useToast();
+
+  async function submit() {
+    setBusy(true);
+    try {
+      if (mode === 'csv') {
+        const fd = new FormData();
+        fd.append('file', file);
+        fd.append('campaign_id', c.id);
+        if (importTag) fd.append('tags', importTag);
+        setResult(await api.post('/contacts/import', fd));
+      } else {
+        const r = await api.post(`/campaigns/${c.id}/enroll`, mode === 'tag' ? { tag } : { all: true });
+        toast(`${r.added} contact${r.added === 1 ? '' : 's'} added`);
+        onDone();
+      }
+    } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  }
+
+  if (result) {
+    return (
+      <Modal title="Import finished" onClose={onDone} footer={<button className="btn primary" onClick={onDone}>Done</button>}>
+        <ImportSummary r={result} />
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title="Add contacts to campaign" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" disabled={busy || (mode === 'csv' && !file) || (mode === 'tag' && !tag)} onClick={submit}>{busy ? 'Adding…' : 'Add contacts'}</button>
+    </>}>
+      <div className="chips mb">
+        <button className={`chip ${mode === 'csv' ? 'on' : ''}`} onClick={() => setMode('csv')}><Upload size={13} />Upload CSV</button>
+        <button className={`chip ${mode === 'tag' ? 'on' : ''}`} onClick={() => setMode('tag')}>By tag</button>
+        <button className={`chip ${mode === 'all' ? 'on' : ''}`} onClick={() => setMode('all')}>All contacts</button>
+      </div>
+      {mode === 'csv' && <>
+        <Field label="CSV file" hint="Needs an email column. first_name, last_name, company, title, website are recognised automatically; any other column becomes a {{variable}}.">
+          <input className="input" type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files[0])} style={{ paddingTop: 6 }} />
+        </Field>
+        <Field label="Tag these contacts (optional)"><input className="input" value={importTag} onChange={(e) => setImportTag(e.target.value)} placeholder="e.g. saas-founders" /></Field>
+      </>}
+      {mode === 'tag' && (
+        <Field label="Tag">
+          <select className="select" value={tag} onChange={(e) => setTag(e.target.value)}>
+            <option value="">Choose a tag…</option>
+            {(tags.data || []).map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </Field>
+      )}
+      {mode === 'all' && <p className="muted">Adds every contact in your list who isn't already in this campaign.</p>}
+      <p className="faint small">Unsubscribed and bounced contacts are skipped automatically.</p>
+    </Modal>
+  );
+}
+
+export function ImportSummary({ r }) {
+  return (
+    <>
+      <div className="stats" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+        <Stat label="New contacts" value={num(r.created)} />
+        <Stat label="Updated" value={num(r.updated)} />
+        <Stat label={r.enrolled !== undefined ? 'Added to campaign' : 'Rows in file'} value={num(r.enrolled ?? r.total)} />
+      </div>
+      {r.duplicates_in_file > 0 && <Alert type="info">{r.duplicates_in_file} duplicate row(s) in the file were skipped.</Alert>}
+      {r.invalid.length > 0 && (
+        <Alert type="warn">
+          {r.invalid.length} row(s) had an invalid email and were skipped:
+          <div className="small" style={{ marginTop: 4 }}>{r.invalid.slice(0, 10).map((x) => `row ${x.row}: "${x.email}"`).join(', ')}{r.invalid.length > 10 ? '…' : ''}</div>
+        </Alert>
+      )}
+    </>
+  );
+}
