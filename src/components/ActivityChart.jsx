@@ -36,13 +36,13 @@ export default function ActivityChart({ data }) {
       <div style={{ height: 260 }}>
         <ResponsiveContainer>
           <LineChart data={data} margin={{ top: 6, right: 12, left: -18, bottom: 0 }}>
-            <CartesianGrid stroke="#eef0f3" vertical={false} />
-            <XAxis dataKey="day" tickFormatter={fmtDay} tick={{ fontSize: 11.5, fill: '#8a90a0' }} axisLine={{ stroke: '#e6e8ec' }} tickLine={false} minTickGap={24} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 11.5, fill: '#8a90a0' }} axisLine={false} tickLine={false} />
-            <Tooltip content={<Tip />} cursor={{ stroke: '#c9ced8', strokeWidth: 1 }} />
+            <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
+            <XAxis dataKey="day" tickFormatter={fmtDay} tick={{ fontSize: 11.5, fill: 'var(--chart-tick)' }} axisLine={{ stroke: 'var(--chart-axis)' }} tickLine={false} minTickGap={24} />
+            <YAxis allowDecimals={false} tick={{ fontSize: 11.5, fill: 'var(--chart-tick)' }} axisLine={false} tickLine={false} />
+            <Tooltip content={<Tip />} cursor={{ stroke: 'var(--chart-cursor)', strokeWidth: 1 }} />
             {SERIES.map((s) => (
               <Line key={s.key} type="linear" dataKey={s.key} name={s.label} stroke={s.color} strokeWidth={2} dot={false}
-                activeDot={{ r: 4.5, stroke: '#fff', strokeWidth: 2 }} isAnimationActive={false} />
+                activeDot={{ r: 4.5, stroke: 'var(--chart-dot-ring)', strokeWidth: 2 }} isAnimationActive={false} />
             ))}
           </LineChart>
         </ResponsiveContainer>

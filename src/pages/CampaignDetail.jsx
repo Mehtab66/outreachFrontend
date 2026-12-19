@@ -143,7 +143,7 @@ function Overview({ c, goTo }) {
         <Stat label="Reply rate" value={pct(s.replied, base)} sub={`${num(s.replied)} people`} />
         <Stat label="Bounce rate" value={pct(s.bounced, base)} sub={`limit ${c.max_bounce_rate}%`} />
       </div>
-      <div className="grid grid-2 mb">
+      <div className="grid grid-details mb">
         <div className="card">
           <div className="card-head"><h2>Campaign details</h2></div>
           <div className="card-body">
@@ -168,14 +168,13 @@ function Overview({ c, goTo }) {
           <div className="card-head"><h2>Emails in this campaign</h2><button className="btn sm ghost" onClick={() => goTo('emails')}>View all</button></div>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Email</th><th>When</th><th className="num">Sent</th><th className="num">Opened</th><th className="num">Clicked</th><th className="num">Replied</th><th className="num">Bounced</th></tr></thead>
+              <thead><tr><th>Email</th><th className="num">Sent</th><th className="num">Opened</th><th className="num">Clicked</th><th className="num">Replied</th><th className="num">Bounced</th></tr></thead>
               <tbody>
                 {c.steps.map((st, i) => {
                   const r = (c.step_stats || []).find((x) => x.step_number === st.step_number) || {};
                   return (
                     <tr key={st.id} className="clickable" onClick={() => goTo('emails')}>
-                      <td><div className="person"><b className="truncate" style={{ maxWidth: 220 }}>{c.kind === 'personalized' ? (i === 0 ? 'Personal first email' : `Personal follow-up ${i}`) : stepSubject(c, st)}</b><span>#{st.step_number} · {i === 0 ? 'First email' : `Follow-up ${i}`}</span></div></td>
-                      <td className="faint small nowrap">{stepTiming(st, i)}</td>
+                      <td><div className="person"><b className="truncate" style={{ maxWidth: 220 }}>{c.kind === 'personalized' ? (i === 0 ? 'Personal first email' : `Personal follow-up ${i}`) : stepSubject(c, st)}</b><span>#{st.step_number} · {stepTiming(st, i)}</span></div></td>
                       <td className="num">{num(r.sent)}</td>
                       <td className="num">{pct(r.opened, r.sent)}</td>
                       <td className="num">{pct(r.clicked, r.sent)}</td>
@@ -184,7 +183,7 @@ function Overview({ c, goTo }) {
                     </tr>
                   );
                 })}
-                {!c.steps.length && <tr><td colSpan={7} className="muted">No emails yet.</td></tr>}
+                {!c.steps.length && <tr><td colSpan={6} className="muted">No emails yet.</td></tr>}
               </tbody>
             </table>
           </div>
