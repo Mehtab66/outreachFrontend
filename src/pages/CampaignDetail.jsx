@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Play, Pause, UserPlus, Plus, Trash2, Eye, Save, FlaskConical, Search, Upload, CheckCircle2, Circle, MoreHorizontal, Clock, Pencil, Mail, Send, Target, ExternalLink,
+  ArrowLeft, Play, Pause, UserPlus, Plus, Trash2, Eye, Save, FlaskConical, Search, Upload, CheckCircle2, Circle, MoreHorizontal, Clock, Pencil, Mail, Send, Target, ExternalLink, Sparkles,
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import {
@@ -36,8 +36,10 @@ export default function CampaignDetail() {
     }
   }
 
+  const pendingReview = c.sequence_review === 'pending';
   const checklist = [
     { ok: c.steps.length > 0, label: 'Write your emails', tab: 'edit' },
+    ...(pendingReview ? [{ ok: false, label: 'Review and approve the AI-written emails', tab: 'emails' }] : []),
     { ok: c.mailbox_ids.length > 0, label: 'Choose mailboxes to send from', tab: 'settings' },
     { ok: c.stats.enrolled > 0, label: 'Add contacts', action: () => setAdding(true) },
   ];
@@ -47,14 +49,14 @@ export default function CampaignDetail() {
       <Link to="/campaigns" className="muted small row" style={{ marginBottom: 10 }}><ArrowLeft size={14} />All campaigns</Link>
       <div className="page-head">
         <div>
-          <div className="row"><h1>{c.name}</h1><CampaignBadge status={c.status} /></div>
+          <div className="row"><h1>{c.name}</h1><CampaignBadge status={c.status} />{c.kind === 'personalized' && <Badge color="violet">personal emails</Badge>}</div>
           {c.description && <p style={{ color: 'var(--text)', maxWidth: 720 }}>{c.description}</p>}
           <p>{c.steps.length} email{c.steps.length === 1 ? '' : 's'} · sends {c.send_days.map((d) => DAYS[d]).join(', ')} {c.start_hour}:00–{c.end_hour}:00 ({c.timezone})</p>
         </div>
         <div className="row">
           <button className="btn" onClick={() => setAdding(true)}><UserPlus size={15} />Add contacts</button>
           {c.status !== 'completed' && (
-            <button className={`btn ${c.status === 'active' ? '' : 'primary'}`} onClick={toggle}>
+            <button className={`btn ${c.status === 'active' ? '' : 'primary'}`} onClick={toggle} disabled={pendingReview && c.status !== 'active'} title={pendingReview ? 'Approve the emails first' : ''}>
               {c.status === 'active' ? <><Pause size={15} />Pause</> : <><Play size={15} />{c.status === 'draft' ? 'Launch' : 'Resume'}</>}
             </button>
           )}
@@ -62,6 +64,12 @@ export default function CampaignDetail() {
       </div>
 
       {c.status === 'paused' && c.paused_reason && <Alert type="warn">{c.paused_reason}</Alert>}
+      {pendingReview && tab !== 'emails' && (
+        <Alert type="warn"><b>The AI wrote this campaign's emails.</b> Read the first email and all follow-ups, edit anything you want, then approve them. The campaign can't launch until you do. <a href="#" onClick={(e) => { e.preventDefault(); setTab('emails'); }}>Review emails →</a></Alert>
+      )}
+      {c.kind === 'personalized' && c.approved_waiting > 0 && (
+        <Alert type="info">{c.approved_waiting} more contact(s) have approved personal emails for “{c.brief?.name}” but aren't in this campaign yet. <a href="#" onClick={(e) => { e.preventDefault(); setAdding(true); }}>Add them</a></Alert>
+      )}
       {c.status === 'completed' && <Alert type="ok">Everyone in this campaign has finished the sequence. Add more contacts to start it again.</Alert>}
       {c.status === 'draft' && (
         <div className="card mb"><div className="card-body">
@@ -91,7 +99,7 @@ export default function CampaignDetail() {
       </div>
 
       {tab === 'overview' && <Overview c={c} goTo={setTab} />}
-      {tab === 'emails' && <EmailsTab c={c} goTo={(t, extra) => setParams({ tab: t, ...(extra || {}) })} />}
+      {tab === 'emails' && <EmailsTab c={c} goTo={(t, extra) => setParams({ tab: t, ...(extra || {}) })} onApproved={(d) => campaign.setData({ ...c, ...d })} />}
       {tab === 'sent' && <SentTab c={c} initialStep={params.get('step') || ''} />}
       {tab === 'contacts' && <ContactsTab c={c} onChange={campaign.reload} onAdd={() => setAdding(true)} />}
       {(tab === 'edit' || tab === 'sequence') && <SequenceTab c={c} onSaved={(d) => campaign.setData({ ...c, ...d })} />}
@@ -143,6 +151,8 @@ function Overview({ c, goTo }) {
               <dt>Status</dt><dd><CampaignBadge status={c.status} />{c.paused_reason && c.status === 'paused' ? <span className="faint small"> · {c.paused_reason}</span> : null}</dd>
               <dt>Created</dt><dd>{fmtDate(c.created_at)}</dd>
               <dt>Last updated</dt><dd>{fmtDate(c.updated_at)}</dd>
+              <dt>Type</dt><dd>{c.kind === 'personalized' ? 'Personal emails (each contact gets their own approved emails)' : 'Same sequence for everyone'}</dd>
+              <dt>Brief</dt><dd>{c.brief ? <Link to="/ai?tab=briefs">{c.brief.name}</Link> : <span className="faint">none</span>}</dd>
               <dt>Sending from</dt><dd>{c.mailboxes?.length ? c.mailboxes.map((m) => <div key={m.id}>{m.from_name ? `${m.from_name} <${m.email}>` : m.email}{m.last_error && <Badge color="red">error</Badge>}</div>) : <span className="faint">No mailbox selected</span>}</dd>
               <dt>Sending days</dt><dd>{c.send_days.map((d) => DAYS[d]).join(', ') || '—'}</dd>
               <dt>Sending hours</dt><dd>{String(c.start_hour).padStart(2, '0')}:00 – {String(c.end_hour).padStart(2, '0')}:00 ({c.timezone})</dd>
@@ -164,7 +174,7 @@ function Overview({ c, goTo }) {
                   const r = (c.step_stats || []).find((x) => x.step_number === st.step_number) || {};
                   return (
                     <tr key={st.id} className="clickable" onClick={() => goTo('emails')}>
-                      <td><div className="person"><b className="truncate" style={{ maxWidth: 220 }}>{stepSubject(c, st)}</b><span>#{st.step_number} · {i === 0 ? 'First email' : `Follow-up ${i}`}</span></div></td>
+                      <td><div className="person"><b className="truncate" style={{ maxWidth: 220 }}>{c.kind === 'personalized' ? (i === 0 ? 'Personal first email' : `Personal follow-up ${i}`) : stepSubject(c, st)}</b><span>#{st.step_number} · {i === 0 ? 'First email' : `Follow-up ${i}`}</span></div></td>
                       <td className="faint small nowrap">{stepTiming(st, i)}</td>
                       <td className="num">{num(r.sent)}</td>
                       <td className="num">{pct(r.opened, r.sent)}</td>
@@ -213,17 +223,74 @@ const stepSubject = (c, st) => (st.step_number > 1 && st.thread_reply ? `Re: ${c
 const stepTiming = (st, i) => (i === 0 ? (st.delay_days ? `${st.delay_days} day(s) after adding` : 'Right away') : `${st.delay_days} day(s) later, if no reply`);
 
 /* ================= Emails in the campaign (read-only list) ================= */
-function EmailsTab({ c, goTo }) {
+function EmailsTab({ c, goTo, onApproved }) {
   const [preview, setPreview] = useState(null);
+  const [approving, setApproving] = useState(false);
   const toast = useToast();
+  async function approveSequence() {
+    setApproving(true);
+    try { onApproved(await api.post(`/campaigns/${c.id}/approve-sequence`)); toast('Emails approved. You can launch the campaign now.'); } catch (err) { toast(err.message, 'error'); } finally { setApproving(false); }
+  }
   async function open(step) {
     try { setPreview({ step, ...(await api.get(`/campaigns/${c.id}/preview?step=${step}`)) }); } catch (err) { toast(err.message, 'error'); }
+  }
+  if (c.kind === 'personalized') {
+    return (
+      <>
+        <Alert type="info">
+          In this campaign every contact gets <b>their own emails</b>, written by AI from their company research and <b>approved by you</b>. See and edit them in <Link to="/ai?tab=emails&status=approved">AI research → Personal emails</Link>. Below is the timing, plus a preview using the first contact.
+        </Alert>
+        <div className="seq">
+          {c.steps.map((st, i) => {
+            const r = (c.step_stats || []).find((x) => x.step_number === st.step_number) || {};
+            return (
+              <div key={st.id}>
+                {i > 0 && <div className="seq-wait"><Clock size={15} /> Wait {st.delay_days} day{st.delay_days === 1 ? '' : 's'}, then if no reply:</div>}
+                <div className="seq-step">
+                  <div className="seq-step-head">
+                    <div className="step-num">{i + 1}</div>
+                    <div className="person"><b>{i === 0 ? 'Personal first email' : `Personal follow-up ${i}`}</b><span>{stepTiming(st, i)}{i > 0 ? ' · same thread' : ''}</span></div>
+                    <div className="spacer" />
+                    <span className="faint small">{num(r.sent)} sent · {pct(r.opened, r.sent)} opened · {num(r.replied)} replied</span>
+                    <button className="btn sm ghost" onClick={() => open(st.step_number)}><Eye size={14} />Preview</button>
+                    <button className="btn sm ghost" onClick={() => goTo('sent', { step: String(st.step_number) })}><Send size={14} />See sent</button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {preview && (
+          <Modal wide title={`Preview: email ${preview.step} for ${fullName(preview.contact)}`} onClose={() => setPreview(null)}>
+            <div className="email-preview">
+              <div className="email-preview-head">
+                <div><span className="faint">From:</span> {preview.from || <i className="faint">no mailbox selected</i>}</div>
+                <div><span className="faint">To:</span> {fullName(preview.contact)} &lt;{preview.contact.email}&gt;</div>
+                <div><span className="faint">Subject:</span> <b>{preview.step > 1 ? 'Re: (their first email subject)' : preview.subject}</b></div>
+              </div>
+              <div className="email-preview-body" dangerouslySetInnerHTML={{ __html: preview.html }} />
+            </div>
+          </Modal>
+        )}
+      </>
+    );
   }
   if (!c.steps.length) {
     return <div className="card"><Empty icon={Mail} title="No emails in this campaign yet" action={<button className="btn primary" onClick={() => goTo('edit')}><Pencil size={15} />Write your emails</button>}>Add your first email and follow-ups.</Empty></div>;
   }
   return (
     <>
+      {c.sequence_review === 'pending' ? (
+        <div className="review-bar mb">
+          <div>
+            <b>Review the AI-written emails</b>
+            <div className="small">Read the first email and all {c.steps.length - 1} follow-ups below. Use <a href="#" onClick={(e) => { e.preventDefault(); goTo('edit'); }}>Edit sequence</a> to change anything, then approve. Nothing is sent before you approve and launch.</div>
+          </div>
+          <button className="btn primary" onClick={approveSequence} disabled={approving}><CheckCircle2 size={15} />{approving ? 'Approving…' : 'Approve all emails'}</button>
+        </div>
+      ) : c.sequence_approved_at ? (
+        <Alert type="ok">You approved these emails on {fmtDate(c.sequence_approved_at)}.</Alert>
+      ) : null}
       <div className="row mb">
         <p className="muted" style={{ margin: 0 }}>These are the emails each contact receives, in this order. Follow-ups are only sent if the person hasn't replied.</p>
         <div className="spacer" />
@@ -524,7 +591,42 @@ function RowMenu({ items, onClose }) {
 
 /* ================= Sequence editor ================= */
 function SequenceTab({ c, onSaved }) {
+  if (c.kind === 'personalized') return <PersonalTiming c={c} onSaved={onSaved} />;
+  return <TemplateSequence c={c} onSaved={onSaved} />;
+}
+
+function PersonalTiming({ c, onSaved }) {
+  const [delays, setDelays] = useState(c.steps.map((s) => s.delay_days));
+  const toast = useToast();
+  async function save() {
+    try {
+      const d = await api.put(`/campaigns/${c.id}`, { steps: c.steps.map((s, i) => ({ ...s, delay_days: delays[i] })) });
+      onSaved(d); toast('Timing saved');
+    } catch (err) { toast(err.message, 'error'); }
+  }
+  return (
+    <div className="card" style={{ maxWidth: 640 }}>
+      <div className="card-head"><h2>Timing</h2></div>
+      <div className="card-body">
+        <p className="muted" style={{ marginTop: 0 }}>The text of each email is personal and approved per contact in <Link to="/ai?tab=emails">AI research → Personal emails</Link>. Here you only set when each one goes out.</p>
+        {c.steps.map((st, i) => (
+          <div key={st.id} className="row" style={{ marginBottom: 10 }}>
+            <div className="step-num">{i + 1}</div>
+            <b style={{ width: 150 }}>{i === 0 ? 'First email' : `Follow-up ${i}`}</b>
+            <input className="input" type="number" min="0" style={{ width: 80 }} value={delays[i]} onChange={(e) => setDelays(delays.map((d, j) => (j === i ? Number(e.target.value) : d)))} />
+            <span className="muted small">{i === 0 ? 'days after being added' : 'days after the previous email, if no reply'}</span>
+          </div>
+        ))}
+        <button className="btn primary mt" onClick={save}><Save size={15} />Save timing</button>
+      </div>
+    </div>
+  );
+}
+
+function TemplateSequence({ c, onSaved }) {
   const [steps, setSteps] = useState(c.steps.length ? c.steps.map((s) => ({ ...s })) : [{ delay_days: 0, subject: '', body: '', thread_reply: true }]);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiWritten, setAiWritten] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -545,9 +647,10 @@ function SequenceTab({ c, onSaved }) {
   async function save() {
     setSaving(true);
     try {
-      const d = await api.put(`/campaigns/${c.id}`, { steps });
+      const d = await api.put(`/campaigns/${c.id}`, { steps, ai_written: aiWritten });
       onSaved(d); setSteps(d.steps.map((s) => ({ ...s }))); setDirty(false);
-      toast('Sequence saved');
+      toast(aiWritten ? 'Saved. Review the emails on the Emails tab and approve them before launching.' : 'Sequence saved');
+      setAiWritten(false);
       return true;
     } catch (err) { toast(err.message, 'error'); return false; } finally { setSaving(false); }
   }
@@ -604,6 +707,7 @@ function SequenceTab({ c, onSaved }) {
         </div>
         <div className="row mt">
           <button className="btn" onClick={() => { setSteps([...steps, { delay_days: 3, subject: '', body: '', thread_reply: true }]); setDirty(true); }}><Plus size={15} />Add follow-up</button>
+          <button className="btn" onClick={() => setAiOpen(true)}><Sparkles size={15} />Write with AI</button>
           <div className="spacer" />
           {dirty && <span className="faint small">Unsaved changes</span>}
           <button className="btn primary" onClick={save} disabled={saving || !dirty}><Save size={15} />{saving ? 'Saving…' : 'Save sequence'}</button>
@@ -638,7 +742,40 @@ function SequenceTab({ c, onSaved }) {
         </Modal>
       )}
       {testing && <TestSendModal c={c} step={testing} onClose={() => setTesting(null)} />}
+      {aiOpen && <AiWriteModal c={c} onClose={() => setAiOpen(false)} onDone={(newSteps) => { setSteps(newSteps); setDirty(true); setAiWritten(true); setAiOpen(false); toast('AI draft added. Edit it, click Save sequence, then approve it on the Emails tab.'); }} />}
     </div>
+  );
+}
+
+function AiWriteModal({ c, onClose, onDone }) {
+  const briefs = useLoad(() => api.get('/ai/briefs'), []);
+  const [briefId, setBriefId] = useState(String(c.brief_id || localStorage.getItem('brief_id') || ''));
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  async function write() {
+    setBusy(true);
+    try {
+      const r = await api.post('/ai/general-sequence', { brief_id: Number(briefId), audience_note: note });
+      if (!c.brief_id) await api.put(`/campaigns/${c.id}`, { brief_id: Number(briefId) });
+      onDone(r.steps);
+    } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title="Write this sequence with AI" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn primary" onClick={write} disabled={busy || !briefId}>{busy ? 'Writing…' : <><Sparkles size={15} />Write first email + 3 follow-ups</>}</button>
+    </>}>
+      <Alert type="info">The AI writes one sequence for everyone in this campaign, using {'{{first_name|there}}'} and {'{{company|your team}}'} so it works even when you only have an email address. It replaces the emails in the editor (nothing is saved or sent until you click Save).</Alert>
+      <Field label="Brief (what you are marketing)">
+        <select className="select" value={briefId} onChange={(e) => setBriefId(e.target.value)}>
+          <option value="">Choose a brief…</option>
+          {(briefs.data || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      </Field>
+      {!briefs.loading && !briefs.data?.length && <Alert type="warn">No briefs yet. <Link to="/ai?tab=briefs">Create one</Link> first.</Alert>}
+      <Field label="Anything about these readers? (optional)" hint="e.g. 'Mostly solo doctors with Gmail addresses'"><input className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+    </Modal>
   );
 }
 
@@ -665,7 +802,7 @@ function TestSendModal({ c, step, onClose }) {
 /* ================= Settings ================= */
 function SettingsTab({ c, onSaved }) {
   const [s, setS] = useState({
-    name: c.name, description: c.description || '', timezone: c.timezone, send_days: c.send_days, start_hour: c.start_hour, end_hour: c.end_hour,
+    name: c.name, description: c.description || '', brief_id: c.brief_id || null, timezone: c.timezone, send_days: c.send_days, start_hour: c.start_hour, end_hour: c.end_hour,
     track_opens: c.track_opens, track_clicks: c.track_clicks, stop_on_reply: c.stop_on_reply, include_unsubscribe: c.include_unsubscribe,
     unsubscribe_text: c.unsubscribe_text, max_bounce_rate: c.max_bounce_rate, mailbox_ids: c.mailbox_ids,
   });
@@ -690,6 +827,7 @@ function SettingsTab({ c, onSaved }) {
     <div className="grid grid-2">
       <div className="card"><div className="card-body">
         <Field label="Campaign name"><input className="input" value={s.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+        <BriefSelect value={s.brief_id} onChange={(v) => set({ brief_id: v })} disabled={c.kind === 'personalized'} />
         <Field label="What is this campaign for?" hint="Who you're targeting and what you want, e.g. 'SaaS founders in UAE — book a 15-min demo'.">
           <textarea className="textarea" rows={3} value={s.description} onChange={(e) => set({ description: e.target.value })} />
         </Field>
@@ -749,6 +887,18 @@ function SettingsTab({ c, onSaved }) {
   );
 }
 
+function BriefSelect({ value, onChange, disabled }) {
+  const briefs = useLoad(() => api.get('/ai/briefs'), []);
+  return (
+    <Field label="Brief" hint={disabled ? 'Personal-email campaigns stay linked to the brief their emails were written for.' : 'Used when you click “Write with AI”.'}>
+      <select className="select" value={value || ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} disabled={disabled}>
+        <option value="">No brief</option>
+        {(briefs.data || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>
+    </Field>
+  );
+}
+
 /* ================= Add contacts ================= */
 function AddContactsModal({ c, onClose, onDone }) {
   const [mode, setMode] = useState('csv');
@@ -775,6 +925,22 @@ function AddContactsModal({ c, onClose, onDone }) {
         onDone();
       }
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  }
+
+  if (c.kind === 'personalized') {
+    const addApproved = async () => {
+      setBusy(true);
+      try { const r = await api.post(`/campaigns/${c.id}/enroll`, { approved_drafts: true }); toast(`${r.added} contact(s) added`); onDone(); } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+    };
+    return (
+      <Modal title="Add contacts" onClose={onClose} footer={<>
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <button className="btn primary" onClick={addApproved} disabled={busy || !c.approved_waiting}>Add {c.approved_waiting} approved contact(s)</button>
+      </>}>
+        <p style={{ marginTop: 0 }}>Only people whose personal emails you approved can join this campaign.</p>
+        <p className="muted">{c.approved_waiting ? `${c.approved_waiting} contact(s) with approved emails for “${c.brief?.name}” are waiting.` : 'Nobody is waiting right now.'} To add more, approve their emails in <Link to="/ai?tab=emails">AI research → Personal emails</Link>.</p>
+      </Modal>
+    );
   }
 
   if (result) {

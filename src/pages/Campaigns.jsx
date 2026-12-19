@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Send } from 'lucide-react';
 import { api } from '../api.js';
-import { useLoad, Loading, ErrorBox, Empty, CampaignBadge, Modal, Field, useToast } from '../components/ui.jsx';
+import { useLoad, Loading, ErrorBox, Empty, CampaignBadge, Badge, Modal, Field, useToast } from '../components/ui.jsx';
 import { num, pct, timeAgo } from '../utils.js';
 
 const DEFAULT_STEPS = [
@@ -12,8 +12,9 @@ const DEFAULT_STEPS = [
     body: `Hi {{first_name|there}},\n\nI noticed {{company}} is ... and thought this might be useful.\n\nWe built [Your Product](https://yourproduct.com) to help teams like yours ...\n\nWould you be open to a quick 15-minute chat this week?`,
     thread_reply: true,
   },
-  { delay_days: 3, subject: '', body: `Hi {{first_name|there}},\n\nJust bumping this up in case it got buried. Worth a quick chat?`, thread_reply: true },
-  { delay_days: 4, subject: '', body: `Hi {{first_name|there}},\n\nI don't want to clutter your inbox, so this is my last note. If now isn't the right time, no worries at all.\n\nIf it ever becomes a priority, just reply here.`, thread_reply: true },
+  { delay_days: 3, subject: '', body: `Hi {{first_name|there}},\n\nOne more thought: ... (add a benefit or a short example here).\n\nWorth a quick chat?`, thread_reply: true },
+  { delay_days: 4, subject: '', body: `Hi {{first_name|there}},\n\nHappy to send a 2-minute video instead of a call, if that's easier. Want me to?`, thread_reply: true },
+  { delay_days: 5, subject: '', body: `Hi {{first_name|there}},\n\nI don't want to clutter your inbox, so this is my last note. If now isn't the right time, no worries at all.\n\nIf it ever becomes a priority, just reply here.`, thread_reply: true },
 ];
 
 export default function Campaigns() {
@@ -44,7 +45,7 @@ export default function Campaigns() {
       <ErrorBox error={error} />
       {loading ? <Loading /> : !data?.length ? (
         <div className="card"><Empty icon={Send} title="No campaigns yet" action={<button className="btn primary" onClick={() => setCreating(true)}><Plus size={15} />New campaign</button>}>
-          Create your first campaign. We'll pre-fill a 3-email sequence you can edit.
+          Create your first campaign. We'll pre-fill a first email and 3 follow-ups you can edit, or write them with AI.
         </Empty></div>
       ) : (
         <div className="card table-wrap">
@@ -59,7 +60,7 @@ export default function Campaigns() {
                 return (
                   <tr key={c.id} className="clickable" onClick={() => navigate(`/campaigns/${c.id}`)}>
                     <td><div className="person" style={{ maxWidth: 380 }}><b>{c.name}</b>{c.description && <span className="truncate" style={{ color: 'var(--text-2)' }} title={c.description}>{c.description}</span>}<span>{c.step_count} email{c.step_count === 1 ? '' : 's'} · updated {timeAgo(c.updated_at)}</span></div></td>
-                    <td><CampaignBadge status={c.status} /></td>
+                    <td><div className="row" style={{ gap: 4 }}><CampaignBadge status={c.status} />{c.kind === 'personalized' && <Badge color="violet">personal</Badge>}</div></td>
                     <td className="num">{num(s.enrolled)}</td>
                     <td className="num">{num(s.emails_sent)}</td>
                     <td className="num">{pct(s.opened, s.contacted)}</td>
