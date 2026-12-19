@@ -38,6 +38,8 @@ Two ways to host it:
 | Contacts | Search, tags, CSV import, bulk delete |
 | Contact detail | Every email sent, replies, full event timeline, campaigns |
 | Replies | Inbox of replies and out-of-office messages pulled from your mailboxes |
+| AI research | Briefs (what you're marketing), company research review (edit / approve / reject), personal email review (first email + 3 follow-ups per person), and creating personalized campaigns |
+| Import (AI) | Upload CSV/Excel, check the AI's column matching, see who has a company and who doesn't, then start research or a general AI-written campaign |
 | Mailboxes | Add Google Workspace / Zoho / custom SMTP+IMAP inboxes, health, test connection, warm-up |
 
 ## Structure
@@ -48,7 +50,7 @@ src/
 ├── utils.js            formatting helpers
 ├── styles.css          design system
 ├── components/         ui.jsx (modal, badges, toasts…), Activity feed, ActivityChart
-├── pages/              Dashboard, Campaigns, CampaignDetail, Contacts, ContactDetail, Inbox, Mailboxes, Login
+├── pages/              Dashboard, Campaigns, CampaignDetail, Contacts, ContactDetail, ImportWizard, AiOutreach, Inbox, Mailboxes, Login
 ├── App.jsx             layout + routes
 └── main.jsx            entry point
 ```
