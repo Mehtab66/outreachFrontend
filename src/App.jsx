@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Send, Users, Mail, Inbox as InboxIcon, LogOut, Sparkles } from 'lucide-react';
+import { LayoutDashboard, Send, Users, Mail, Inbox as InboxIcon, LogOut, Sparkles, Sun, Moon } from 'lucide-react';
+import { currentTheme, setTheme } from './theme.js';
 import { api, getToken, setToken } from './api.js';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -16,6 +17,8 @@ import ImportWizard from './pages/ImportWizard.jsx';
 function Layout({ me, children }) {
   const [unread, setUnread] = useState(0);
   const [toReview, setToReview] = useState(0);
+  const [theme, setThemeState] = useState(currentTheme());
+  const toggleTheme = () => { const t = theme === 'dark' ? 'light' : 'dark'; setTheme(t); setThemeState(t); };
   const location = useLocation();
   useEffect(() => {
     api.get('/stats/overview?days=7').then((d) => setUnread(d.totals.unread_replies)).catch(() => {});
@@ -34,7 +37,7 @@ function Layout({ me, children }) {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-logo"><Send size={15} color="#fff" /></div>
+          <div className="brand-logo"><Send size={15} /></div>
           Outreach
         </div>
         {nav.map(({ to, label, icon: Icon, end, count }) => (
@@ -45,7 +48,10 @@ function Layout({ me, children }) {
         ))}
         <div className="sidebar-foot">
           <span className="truncate">{me?.email}</span>
-          <button onClick={() => { setToken(null); window.location.href = '/login'; }} title="Log out"><LogOut size={15} /></button>
+          <div className="row" style={{ gap: 2 }}>
+            <button onClick={toggleTheme} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} aria-label="Toggle dark mode">{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</button>
+            <button onClick={() => { setToken(null); window.location.href = '/login'; }} title="Log out" aria-label="Log out"><LogOut size={15} /></button>
+          </div>
         </div>
       </aside>
       <main className="main">{children}</main>

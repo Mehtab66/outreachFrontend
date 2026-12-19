@@ -27,7 +27,7 @@ export default function Login({ onLogin }) {
   return (
     <div className="login">
       <form className="card login-card" onSubmit={submit}>
-        <div className="brand-logo"><Send size={19} color="#fff" /></div>
+        <div className="brand-logo"><Send size={19} /></div>
         <h1>Sign in</h1>
         <p className="muted" style={{ margin: '6px 0 22px' }}>Your outreach dashboard</p>
         <ErrorBox error={error} />
