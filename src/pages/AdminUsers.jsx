@@ -7,6 +7,13 @@ import { num, timeAgo, fmtDate } from '../utils.js';
 
 export default function AdminUsers({ me }) {
   const list = useLoad(() => api.get('/admin/users'), []);
+  const legacy = useLoad(() => api.get('/admin/legacy'), []);
+  const [handTo, setHandTo] = useState('');
+  async function handOver() {
+    const u = (list.data || []).find((x) => String(x.id) === handTo);
+    if (!u || !confirm(`Give all existing data to ${u.email}? They'll own and manage it from now on. This is a one-time move.`)) return;
+    try { await api.post(`/admin/users/${u.id}/take-over-existing-data`, {}); toast(`Existing data moved to ${u.email}`); legacy.reload(); list.reload(); } catch (err) { toast(err.message, 'error'); }
+  }
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState(null);
   const [secret, setSecret] = useState(null); // { title, email, password }
@@ -36,6 +43,19 @@ export default function AdminUsers({ me }) {
         <button className="btn primary" onClick={() => setCreating(true)}><UserPlus size={15} />Create user</button>
       </div>
       <ErrorBox error={list.error} />
+      {legacy.data?.has_data && (
+        <Alert type="warn">
+          <b>Data from before accounts existed:</b> {num(legacy.data.campaigns)} campaigns, {num(legacy.data.contacts)} contacts and {num(legacy.data.mailboxes)} mailboxes are in the super admin account, which is view only. Give them to a user who will manage them (running campaigns keep sending either way).
+          <div className="row mt" style={{ gap: 8 }}>
+            <select className="select" style={{ maxWidth: 280 }} value={handTo} onChange={(e) => setHandTo(e.target.value)}>
+              <option value="">Choose a user…</option>
+              {(list.data || []).filter((u) => u.role === 'user').map((u) => <option key={u.id} value={u.id}>{u.name} ({u.email})</option>)}
+            </select>
+            <button className="btn" disabled={!handTo} onClick={handOver}>Give them the data</button>
+            <span className="faint small">or tick the box when you create a new user</span>
+          </div>
+        </Alert>
+      )}
       <div className="card">
         {list.loading && !list.data ? <Loading /> : (
           <div className="table-wrap">
@@ -68,20 +88,20 @@ export default function AdminUsers({ me }) {
       </div>
       <p className="faint small mt">Users are never deleted, so their sending history stays intact. Deactivate an account to block it instead.</p>
 
-      {creating && <CreateUserModal onClose={() => setCreating(false)} onCreated={(r) => { setCreating(false); list.reload(); setSecret({ title: 'User created', email: r.user.email, password: r.temporary_password }); }} />}
+      {creating && <CreateUserModal legacy={legacy.data} onClose={() => setCreating(false)} onCreated={(r) => { setCreating(false); list.reload(); legacy.reload(); setSecret({ title: 'User created', email: r.user.email, password: r.temporary_password }); }} />}
       {editing && <EditUserModal u={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); list.reload(); }} />}
       {secret && <PasswordShownOnce s={secret} onClose={() => setSecret(null)} />}
     </div>
   );
 }
 
-function CreateUserModal({ onClose, onCreated }) {
-  const [f, setF] = useState({ name: '', email: '', password: '', custom: false });
+function CreateUserModal({ legacy, onClose, onCreated }) {
+  const [f, setF] = useState({ name: '', email: '', password: '', custom: false, take: false });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true); setError(null);
-    try { onCreated(await api.post('/admin/users', { name: f.name, email: f.email, password: f.custom ? f.password : undefined })); } catch (err) { setError(err); } finally { setBusy(false); }
+    try { onCreated(await api.post('/admin/users', { name: f.name, email: f.email, password: f.custom ? f.password : undefined, take_existing_data: f.take })); } catch (err) { setError(err); } finally { setBusy(false); }
   }
   return (
     <Modal title="Create a user" onClose={onClose} footer={<>
@@ -92,6 +112,7 @@ function CreateUserModal({ onClose, onCreated }) {
       <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
       <Field label="Email" hint="They log in with this"><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
       <Check checked={f.custom} onChange={(v) => setF({ ...f, custom: v })} label="Set the temporary password myself" hint="Otherwise a random one is generated. Either way, they must choose their own password at first login." />
+      {legacy?.has_data && <Check checked={f.take} onChange={(v) => setF({ ...f, take: v })} label="Give this user the existing data" hint={`${legacy.campaigns} campaigns, ${legacy.contacts} contacts and ${legacy.mailboxes} mailboxes made before accounts existed. They'll own and manage them.`} />}
       {f.custom && <Field label="Temporary password" hint="At least 8 characters"><input className="input" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>}
     </Modal>
   );
