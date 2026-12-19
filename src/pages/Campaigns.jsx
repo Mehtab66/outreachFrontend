@@ -20,6 +20,7 @@ export default function Campaigns() {
   const { data, loading, error } = useLoad(() => api.get('/campaigns'), []);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -27,8 +28,8 @@ export default function Campaigns() {
     e?.preventDefault();
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-      const c = await api.post('/campaigns', { name, timezone: tz, steps: DEFAULT_STEPS });
-      navigate(`/campaigns/${c.id}?tab=sequence`);
+      const c = await api.post('/campaigns', { name, description, timezone: tz, steps: DEFAULT_STEPS });
+      navigate(`/campaigns/${c.id}?tab=edit`);
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -57,7 +58,7 @@ export default function Campaigns() {
                 const s = c.stats;
                 return (
                   <tr key={c.id} className="clickable" onClick={() => navigate(`/campaigns/${c.id}`)}>
-                    <td><div className="person"><b>{c.name}</b><span>{c.step_count} email{c.step_count === 1 ? '' : 's'} · updated {timeAgo(c.updated_at)}</span></div></td>
+                    <td><div className="person" style={{ maxWidth: 380 }}><b>{c.name}</b>{c.description && <span className="truncate" style={{ color: 'var(--text-2)' }} title={c.description}>{c.description}</span>}<span>{c.step_count} email{c.step_count === 1 ? '' : 's'} · updated {timeAgo(c.updated_at)}</span></div></td>
                     <td><CampaignBadge status={c.status} /></td>
                     <td className="num">{num(s.enrolled)}</td>
                     <td className="num">{num(s.emails_sent)}</td>
@@ -81,6 +82,9 @@ export default function Campaigns() {
           <form onSubmit={create}>
             <Field label="Campaign name" hint="Only you see this. e.g. 'SaaS founders — Dec launch'">
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+            </Field>
+            <Field label="What is this campaign for? (optional)" hint="Who you're targeting and what you want from them.">
+              <textarea className="textarea" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Agency owners in Dubai — offer a free audit and book a call" />
             </Field>
           </form>
         </Modal>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Play, Pause, UserPlus, Plus, Trash2, Eye, Save, FlaskConical, Search, Upload, CheckCircle2, Circle, MoreHorizontal, Clock,
+  ArrowLeft, Play, Pause, UserPlus, Plus, Trash2, Eye, Save, FlaskConical, Search, Upload, CheckCircle2, Circle, MoreHorizontal, Clock, Pencil, Mail, Send, Target, ExternalLink,
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import {
@@ -37,7 +37,7 @@ export default function CampaignDetail() {
   }
 
   const checklist = [
-    { ok: c.steps.length > 0, label: 'Write your emails', tab: 'sequence' },
+    { ok: c.steps.length > 0, label: 'Write your emails', tab: 'edit' },
     { ok: c.mailbox_ids.length > 0, label: 'Choose mailboxes to send from', tab: 'settings' },
     { ok: c.stats.enrolled > 0, label: 'Add contacts', action: () => setAdding(true) },
   ];
@@ -48,6 +48,7 @@ export default function CampaignDetail() {
       <div className="page-head">
         <div>
           <div className="row"><h1>{c.name}</h1><CampaignBadge status={c.status} /></div>
+          {c.description && <p style={{ color: 'var(--text)', maxWidth: 720 }}>{c.description}</p>}
           <p>{c.steps.length} email{c.steps.length === 1 ? '' : 's'} · sends {c.send_days.map((d) => DAYS[d]).join(', ')} {c.start_hour}:00–{c.end_hour}:00 ({c.timezone})</p>
         </div>
         <div className="row">
@@ -77,14 +78,23 @@ export default function CampaignDetail() {
       )}
 
       <div className="tabs">
-        {[['overview', 'Overview'], ['contacts', `Contacts (${num(c.stats.enrolled)})`], ['sequence', 'Sequence'], ['settings', 'Settings']].map(([k, l]) => (
+        {[
+          ['overview', 'Overview'],
+          ['emails', `Emails (${c.steps.length})`],
+          ['sent', `Sent emails (${num(c.stats.emails_sent)})`],
+          ['contacts', `Contacts (${num(c.stats.enrolled)})`],
+          ['edit', 'Edit sequence'],
+          ['settings', 'Settings'],
+        ].map(([k, l]) => (
           <button key={k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
 
-      {tab === 'overview' && <Overview c={c} />}
+      {tab === 'overview' && <Overview c={c} goTo={setTab} />}
+      {tab === 'emails' && <EmailsTab c={c} goTo={(t, extra) => setParams({ tab: t, ...(extra || {}) })} />}
+      {tab === 'sent' && <SentTab c={c} initialStep={params.get('step') || ''} />}
       {tab === 'contacts' && <ContactsTab c={c} onChange={campaign.reload} onAdd={() => setAdding(true)} />}
-      {tab === 'sequence' && <SequenceTab c={c} onSaved={(d) => campaign.setData({ ...c, ...d })} />}
+      {(tab === 'edit' || tab === 'sequence') && <SequenceTab c={c} onSaved={(d) => campaign.setData({ ...c, ...d })} />}
       {tab === 'settings' && <SettingsTab c={c} onSaved={(d) => campaign.setData({ ...c, ...d })} />}
 
       {adding && <AddContactsModal c={c} onClose={() => setAdding(false)} onDone={() => { setAdding(false); campaign.reload(); }} />}
@@ -93,8 +103,9 @@ export default function CampaignDetail() {
 }
 
 /* ================= Overview ================= */
-function Overview({ c }) {
+function Overview({ c, goTo }) {
   const s = c.stats;
+  const yesNo = (v) => (v ? <Badge color="green">On</Badge> : <Badge>Off</Badge>);
   const series = useLoad(() => api.get(`/stats/overview?days=30&campaign_id=${c.id}`), [c.id]);
   const activity = useLoad(() => api.get(`/activity?limit=30&campaign_id=${c.id}`), [c.id]);
   const base = s.contacted || 0;
@@ -108,6 +119,15 @@ function Overview({ c }) {
   ];
   return (
     <>
+      <div className="card mb">
+        <div className="card-head"><h2><Target size={15} style={{ verticalAlign: -2, marginRight: 6 }} />What this campaign is for</h2>
+          <button className="btn sm ghost" onClick={() => goTo('settings')}><Pencil size={13} />Edit</button></div>
+        <div className="card-body">
+          {c.description ? <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{c.description}</p>
+            : <p className="muted" style={{ margin: 0 }}>No description yet. <a href="#" onClick={(e) => { e.preventDefault(); goTo('settings'); }}>Add one</a> so you remember who it targets and what you want from it.</p>}
+        </div>
+      </div>
+
       <div className="stats">
         <Stat label="Contacts" value={num(s.enrolled)} sub={`${num(s.active)} still in sequence`} />
         <Stat label="Emails sent" value={num(s.emails_sent)} sub={`${num(s.contacted)} people`} />
@@ -115,6 +135,52 @@ function Overview({ c }) {
         <Stat label="Reply rate" value={pct(s.replied, base)} sub={`${num(s.replied)} people`} />
         <Stat label="Bounce rate" value={pct(s.bounced, base)} sub={`limit ${c.max_bounce_rate}%`} />
       </div>
+      <div className="grid grid-2 mb">
+        <div className="card">
+          <div className="card-head"><h2>Campaign details</h2></div>
+          <div className="card-body">
+            <dl className="kv">
+              <dt>Status</dt><dd><CampaignBadge status={c.status} />{c.paused_reason && c.status === 'paused' ? <span className="faint small"> · {c.paused_reason}</span> : null}</dd>
+              <dt>Created</dt><dd>{fmtDate(c.created_at)}</dd>
+              <dt>Last updated</dt><dd>{fmtDate(c.updated_at)}</dd>
+              <dt>Sending from</dt><dd>{c.mailboxes?.length ? c.mailboxes.map((m) => <div key={m.id}>{m.from_name ? `${m.from_name} <${m.email}>` : m.email}{m.last_error && <Badge color="red">error</Badge>}</div>) : <span className="faint">No mailbox selected</span>}</dd>
+              <dt>Sending days</dt><dd>{c.send_days.map((d) => DAYS[d]).join(', ') || '—'}</dd>
+              <dt>Sending hours</dt><dd>{String(c.start_hour).padStart(2, '0')}:00 – {String(c.end_hour).padStart(2, '0')}:00 ({c.timezone})</dd>
+              <dt>Open tracking</dt><dd>{yesNo(c.track_opens)}</dd>
+              <dt>Click tracking</dt><dd>{yesNo(c.track_clicks)}</dd>
+              <dt>Stop on reply</dt><dd>{yesNo(c.stop_on_reply)}</dd>
+              <dt>Unsubscribe link</dt><dd>{yesNo(c.include_unsubscribe)}</dd>
+              <dt>Bounce limit</dt><dd>Auto-pause above {c.max_bounce_rate}%</dd>
+            </dl>
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-head"><h2>Emails in this campaign</h2><button className="btn sm ghost" onClick={() => goTo('emails')}>View all</button></div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Email</th><th>When</th><th className="num">Sent</th><th className="num">Opened</th><th className="num">Clicked</th><th className="num">Replied</th><th className="num">Bounced</th></tr></thead>
+              <tbody>
+                {c.steps.map((st, i) => {
+                  const r = (c.step_stats || []).find((x) => x.step_number === st.step_number) || {};
+                  return (
+                    <tr key={st.id} className="clickable" onClick={() => goTo('emails')}>
+                      <td><div className="person"><b className="truncate" style={{ maxWidth: 220 }}>{stepSubject(c, st)}</b><span>#{st.step_number} · {i === 0 ? 'First email' : `Follow-up ${i}`}</span></div></td>
+                      <td className="faint small nowrap">{stepTiming(st, i)}</td>
+                      <td className="num">{num(r.sent)}</td>
+                      <td className="num">{pct(r.opened, r.sent)}</td>
+                      <td className="num">{pct(r.clicked, r.sent)}</td>
+                      <td className="num"><b>{num(r.replied)}</b></td>
+                      <td className="num">{num(r.bounced)}</td>
+                    </tr>
+                  );
+                })}
+                {!c.steps.length && <tr><td colSpan={7} className="muted">No emails yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div className="grid grid-2 mb">
         <div className="card">
           <div className="card-head"><h2>Funnel</h2><span className="faint small">% of people contacted</span></div>
@@ -129,39 +195,218 @@ function Overview({ c }) {
           </div>
         </div>
         <div className="card">
-          <div className="card-head"><h2>By email in the sequence</h2></div>
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Email</th><th className="num">Sent</th><th className="num">Opened</th><th className="num">Clicked</th><th className="num">Replied</th><th className="num">Bounced</th></tr></thead>
-              <tbody>
-                {(c.step_stats || []).map((r) => (
-                  <tr key={r.step_number}>
-                    <td><b>#{r.step_number}</b> <span className="faint">{r.step_number === 1 ? 'First email' : 'Follow-up'}</span></td>
-                    <td className="num">{num(r.sent)}</td>
-                    <td className="num">{pct(r.opened, r.sent)}</td>
-                    <td className="num">{pct(r.clicked, r.sent)}</td>
-                    <td className="num"><b>{num(r.replied)}</b></td>
-                    <td className="num">{num(r.bounced)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-      <div className="grid grid-main">
-        <div className="card">
-          <div className="card-head"><h2>Last 30 days</h2></div>
-          <div className="card-body">{series.data ? <ActivityChart data={series.data.series} /> : <Loading />}</div>
-        </div>
-        <div className="card">
           <div className="card-head"><h2>Activity</h2></div>
-          <div className="card-body tight" style={{ maxHeight: 340, overflowY: 'auto' }}>
+          <div className="card-body tight" style={{ maxHeight: 300, overflowY: 'auto' }}>
             {activity.data?.length ? <ActivityFeed events={activity.data} showCampaign={false} /> : <p className="muted" style={{ padding: 18 }}>No activity yet.</p>}
           </div>
         </div>
       </div>
+      <div className="card">
+        <div className="card-head"><h2>Last 30 days</h2></div>
+        <div className="card-body">{series.data ? <ActivityChart data={series.data.series} /> : <Loading />}</div>
+      </div>
     </>
+  );
+}
+
+const stepSubject = (c, st) => (st.step_number > 1 && st.thread_reply ? `Re: ${c.steps[0]?.subject || ''}` : st.subject || '(no subject)');
+const stepTiming = (st, i) => (i === 0 ? (st.delay_days ? `${st.delay_days} day(s) after adding` : 'Right away') : `${st.delay_days} day(s) later, if no reply`);
+
+/* ================= Emails in the campaign (read-only list) ================= */
+function EmailsTab({ c, goTo }) {
+  const [preview, setPreview] = useState(null);
+  const toast = useToast();
+  async function open(step) {
+    try { setPreview({ step, ...(await api.get(`/campaigns/${c.id}/preview?step=${step}`)) }); } catch (err) { toast(err.message, 'error'); }
+  }
+  if (!c.steps.length) {
+    return <div className="card"><Empty icon={Mail} title="No emails in this campaign yet" action={<button className="btn primary" onClick={() => goTo('edit')}><Pencil size={15} />Write your emails</button>}>Add your first email and follow-ups.</Empty></div>;
+  }
+  return (
+    <>
+      <div className="row mb">
+        <p className="muted" style={{ margin: 0 }}>These are the emails each contact receives, in this order. Follow-ups are only sent if the person hasn't replied.</p>
+        <div className="spacer" />
+        <button className="btn" onClick={() => goTo('edit')}><Pencil size={15} />Edit emails</button>
+      </div>
+      <div className="seq">
+        {c.steps.map((st, i) => {
+          const r = (c.step_stats || []).find((x) => x.step_number === st.step_number) || {};
+          return (
+            <div key={st.id}>
+              {i > 0 && <div className="seq-wait"><Clock size={15} /> Wait {st.delay_days} day{st.delay_days === 1 ? '' : 's'}, then if no reply:</div>}
+              <div className="seq-step">
+                <div className="seq-step-head">
+                  <div className="step-num">{i + 1}</div>
+                  <div className="person" style={{ minWidth: 0 }}>
+                    <b className="truncate">{stepSubject(c, st)}</b>
+                    <span>{i === 0 ? 'First email' : `Follow-up ${i}`} · {stepTiming(st, i)}{i > 0 && st.thread_reply ? ' · same thread' : ''}</span>
+                  </div>
+                  <div className="spacer" />
+                  <button className="btn sm ghost" onClick={() => open(st.step_number)}><Eye size={14} />Preview</button>
+                  <button className="btn sm ghost" onClick={() => goTo('sent', { step: String(st.step_number) })}><Send size={14} />See sent ({num(r.sent)})</button>
+                </div>
+                <div className="card-body">
+                  <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, fontSize: 13.5 }}>{st.body}</div>
+                  <div className="mb-stats" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+                    <div><b>{num(r.sent)}</b><span>sent</span></div>
+                    <div><b>{pct(r.opened, r.sent)}</b><span>opened</span></div>
+                    <div><b>{pct(r.clicked, r.sent)}</b><span>clicked</span></div>
+                    <div><b>{num(r.replied)}</b><span>replied</span></div>
+                    <div><b>{num(r.bounced)}</b><span>bounced</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {preview && (
+        <Modal wide title={`Preview: email ${preview.step}`} onClose={() => setPreview(null)}>
+          <div className="email-preview">
+            <div className="email-preview-head">
+              <div><span className="faint">From:</span> {preview.from || <i className="faint">no mailbox selected</i>}</div>
+              <div><span className="faint">To:</span> {fullName(preview.contact)} &lt;{preview.contact.email}&gt;</div>
+              <div><span className="faint">Subject:</span> <b>{preview.step > 1 && c.steps[preview.step - 1]?.thread_reply ? 'Re: (subject of the first email)' : preview.subject}</b></div>
+            </div>
+            <div className="email-preview-body" dangerouslySetInnerHTML={{ __html: preview.html }} />
+          </div>
+          <p className="faint small">Shown with sample contact data. Variables like {'{{first_name}}'} are filled in for each person.</p>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/* ================= Every email sent by this campaign ================= */
+const SENT_FILTERS = [['all', 'All'], ['sent', 'Delivered'], ['opened', 'Opened'], ['not_opened', 'Not opened'], ['clicked', 'Clicked'], ['replied', 'Replied'], ['bounced', 'Bounced'], ['failed', 'Failed']];
+
+function messageBadges(m) {
+  return (
+    <div className="row wrap" style={{ gap: 4 }}>
+      {m.status === 'sent' && <Badge color="blue">delivered</Badge>}
+      {m.status === 'bounced' && <Badge color="red">bounced</Badge>}
+      {m.status === 'failed' && <Badge color="red">failed</Badge>}
+      {m.first_opened_at && <Badge color="violet">opened</Badge>}
+      {m.first_clicked_at && <Badge color="blue">clicked</Badge>}
+      {m.replied_at && <Badge color="green">replied</Badge>}
+    </div>
+  );
+}
+
+function SentTab({ c, initialStep }) {
+  const [status, setStatus] = useState('all');
+  const [step, setStep] = useState(initialStep);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState(null);
+  const q = useDebounced(search);
+  const list = useLoad(() => api.get(`/campaigns/${c.id}/messages${qs({ status, step, search: q, page })}`), [c.id, status, step, q, page]);
+  const counts = list.data?.counts || {};
+
+  return (
+    <>
+      <div className="row wrap mb">
+        <div className="chips">
+          {SENT_FILTERS.map(([k, l]) => (
+            <button key={k} className={`chip ${status === k ? 'on' : ''}`} onClick={() => { setStatus(k); setPage(1); }}>{l}<span className="n">{num(counts[k])}</span></button>
+          ))}
+        </div>
+        <div className="spacer" />
+        <select className="select" style={{ width: 170, height: 30 }} value={step} onChange={(e) => { setStep(e.target.value); setPage(1); }}>
+          <option value="">All emails</option>
+          {c.steps.map((st, i) => <option key={st.id} value={st.step_number}>#{st.step_number} {i === 0 ? 'First email' : `Follow-up ${i}`}</option>)}
+        </select>
+        <div className="search-wrap" style={{ width: 230 }}>
+          <Search size={15} />
+          <input className="input search" placeholder="Search person or subject" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+        </div>
+      </div>
+      <div className="card">
+        {list.loading && !list.data ? <Loading /> : !list.data?.rows.length ? (
+          <Empty icon={Send} title={status === 'all' && !step && !q ? 'Nothing sent yet' : 'No emails match'}>
+            {status === 'all' && !step && !q ? 'Emails appear here as soon as the campaign sends them.' : 'Try another filter.'}
+          </Empty>
+        ) : (
+          <>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>To</th><th>Email</th><th>Status</th><th>Sent</th><th className="num">Opens</th><th className="num">Clicks</th><th>From</th></tr></thead>
+                <tbody>
+                  {list.data.rows.map((m) => (
+                    <tr key={m.id} className="clickable" onClick={() => setOpen(m.id)}>
+                      <td><div className="person"><b>{fullName({ ...m, email: m.to_email })}</b><span>{m.to_email}{m.company ? ` · ${m.company}` : ''}</span></div></td>
+                      <td><div className="person"><b className="truncate" style={{ maxWidth: 240, fontWeight: 500 }}>{m.subject}</b><span>#{m.step_number} · {m.step_number === 1 ? 'First email' : `Follow-up ${m.step_number - 1}`}</span></div></td>
+                      <td>{messageBadges(m)}{(m.bounce_reason || m.error) && <div className="faint small truncate" style={{ maxWidth: 200 }} title={m.bounce_reason || m.error}>{m.bounce_reason || m.error}</div>}</td>
+                      <td className="nowrap" title={fmtDate(m.sent_at)}>{timeAgo(m.sent_at)}</td>
+                      <td className="num">{m.open_count || <span className="faint">0</span>}</td>
+                      <td className="num">{m.click_count || <span className="faint">0</span>}</td>
+                      <td className="faint small">{m.mailbox_email}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pager page={page} limit={list.data.limit} total={list.data.total} onPage={setPage} />
+          </>
+        )}
+      </div>
+      {open && <MessageModal c={c} id={open} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+const EVENT_TEXT = {
+  sent: 'Sent', open: 'Opened', click: 'Clicked a link', reply: 'Replied', auto_reply: 'Out-of-office reply',
+  bounce: 'Bounced', soft_bounce: 'Temporary bounce', unsubscribe: 'Unsubscribed', failed: 'Send failed',
+};
+
+function MessageModal({ c, id, onClose }) {
+  const d = useLoad(() => api.get(`/campaigns/${c.id}/messages/${id}`), [id]);
+  const m = d.data?.message;
+  return (
+    <Modal wide title={m ? m.subject : 'Email'} onClose={onClose}>
+      {d.loading ? <Loading /> : d.error ? <ErrorBox error={d.error} /> : (
+        <>
+          <div className="email-preview-head" style={{ border: '1px solid var(--border)', borderRadius: 9, marginBottom: 14 }}>
+            <div><span className="faint">From:</span> {m.from_name ? `${m.from_name} <${m.mailbox_email}>` : m.mailbox_email}</div>
+            <div><span className="faint">To:</span> <Link to={`/contacts/${m.contact_id}`}>{fullName({ ...m, email: m.to_email })}</Link> &lt;{m.to_email}&gt;</div>
+            <div><span className="faint">Email:</span> #{m.step_number} {m.step_number === 1 ? 'First email' : `Follow-up ${m.step_number - 1}`} · sent {fmtDate(m.sent_at)}</div>
+            <div className="row" style={{ marginTop: 6 }}>{messageBadges(m)}</div>
+          </div>
+          <div className="grid grid-2">
+            <div>
+              <h3 style={{ marginBottom: 8 }}>What happened</h3>
+              <ul className="feed card" style={{ boxShadow: 'none' }}>
+                {d.data.events.map((ev) => (
+                  <li key={ev.id}>
+                    <div className="feed-text">
+                      <b>{EVENT_TEXT[ev.type] || ev.type}</b>
+                      {ev.type === 'click' && ev.meta?.url && <div className="faint small truncate"><ExternalLink size={11} /> {ev.meta.url}</div>}
+                      {(ev.type === 'bounce' || ev.type === 'soft_bounce') && ev.meta?.reason && <div className="faint small">{ev.meta.reason}</div>}
+                      {ev.type === 'failed' && ev.meta?.error && <div className="faint small">{ev.meta.error}</div>}
+                      {ev.type === 'open' && ev.meta?.proxy === 'gmail' && <div className="faint small">via Gmail</div>}
+                    </div>
+                    <span className="feed-time">{fmtDate(ev.created_at)}</span>
+                  </li>
+                ))}
+                {!d.data.events.length && <li className="muted">Nothing recorded yet.</li>}
+              </ul>
+              {d.data.replies.map((r) => (
+                <div key={r.id} className="card mt" style={{ boxShadow: 'none' }}>
+                  <div className="card-head"><b className="small">{r.is_auto_reply ? 'Out-of-office reply' : 'Their reply'}</b><span className="faint small">{fmtDate(r.received_at)}</span></div>
+                  <div className="card-body small" style={{ whiteSpace: 'pre-wrap' }}>{r.body_text.slice(0, 2000)}</div>
+                </div>
+              ))}
+            </div>
+            <div>
+              <h3 style={{ marginBottom: 8 }}>The email they received</h3>
+              <div className="email-preview"><div className="email-preview-body" dangerouslySetInnerHTML={{ __html: m.body_html.replace(/<img[^>]*\/t\/o\/[^>]*>/g, '') }} /></div>
+            </div>
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -420,7 +665,7 @@ function TestSendModal({ c, step, onClose }) {
 /* ================= Settings ================= */
 function SettingsTab({ c, onSaved }) {
   const [s, setS] = useState({
-    name: c.name, timezone: c.timezone, send_days: c.send_days, start_hour: c.start_hour, end_hour: c.end_hour,
+    name: c.name, description: c.description || '', timezone: c.timezone, send_days: c.send_days, start_hour: c.start_hour, end_hour: c.end_hour,
     track_opens: c.track_opens, track_clicks: c.track_clicks, stop_on_reply: c.stop_on_reply, include_unsubscribe: c.include_unsubscribe,
     unsubscribe_text: c.unsubscribe_text, max_bounce_rate: c.max_bounce_rate, mailbox_ids: c.mailbox_ids,
   });
@@ -445,6 +690,9 @@ function SettingsTab({ c, onSaved }) {
     <div className="grid grid-2">
       <div className="card"><div className="card-body">
         <Field label="Campaign name"><input className="input" value={s.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+        <Field label="What is this campaign for?" hint="Who you're targeting and what you want, e.g. 'SaaS founders in UAE — book a 15-min demo'.">
+          <textarea className="textarea" rows={3} value={s.description} onChange={(e) => set({ description: e.target.value })} />
+        </Field>
         <div className="form-section">Send from</div>
         {mailboxes.data?.length ? mailboxes.data.map((m) => (
           <Check key={m.id} checked={s.mailbox_ids.includes(m.id)} onChange={() => set({ mailbox_ids: toggleIn(s.mailbox_ids, m.id) })}
