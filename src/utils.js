@@ -28,6 +28,8 @@ export const EVENT_LABEL = {
   failed: 'Send failed',
   campaign_started: 'Campaign started',
   campaign_paused: 'Campaign paused',
+  campaign_created: 'Campaign created',
+  sequence_approved: 'Emails approved',
 };
 
 export const TIMEZONES = (() => {

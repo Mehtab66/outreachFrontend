@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Send, Users, Mail, Inbox as InboxIcon, LogOut } from 'lucide-react';
+import { LayoutDashboard, Send, Users, Mail, Inbox as InboxIcon, LogOut, Sparkles } from 'lucide-react';
 import { api, getToken, setToken } from './api.js';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
@@ -10,18 +10,23 @@ import Contacts from './pages/Contacts.jsx';
 import ContactDetail from './pages/ContactDetail.jsx';
 import Mailboxes from './pages/Mailboxes.jsx';
 import Inbox from './pages/Inbox.jsx';
+import AiOutreach from './pages/AiOutreach.jsx';
+import ImportWizard from './pages/ImportWizard.jsx';
 
 function Layout({ me, children }) {
   const [unread, setUnread] = useState(0);
+  const [toReview, setToReview] = useState(0);
   const location = useLocation();
   useEffect(() => {
     api.get('/stats/overview?days=7').then((d) => setUnread(d.totals.unread_replies)).catch(() => {});
-  }, [location.pathname]);
+    api.get('/ai/status').then((d) => setToReview(d.companies.review + d.drafts.review + (d.sequences_pending?.length || 0))).catch(() => {});
+  }, [location.pathname, location.search]);
 
   const nav = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/campaigns', label: 'Campaigns', icon: Send },
     { to: '/contacts', label: 'Contacts', icon: Users },
+    { to: '/ai', label: 'AI research', icon: Sparkles, count: toReview },
     { to: '/inbox', label: 'Replies', icon: InboxIcon, count: unread },
     { to: '/mailboxes', label: 'Mailboxes', icon: Mail },
   ];
@@ -71,6 +76,8 @@ export default function App() {
             <Route path="/campaigns" element={<Campaigns />} />
             <Route path="/campaigns/:id" element={<CampaignDetail />} />
             <Route path="/contacts" element={<Contacts />} />
+            <Route path="/contacts/import" element={<ImportWizard />} />
+            <Route path="/ai" element={<AiOutreach />} />
             <Route path="/contacts/:id" element={<ContactDetail />} />
             <Route path="/inbox" element={<Inbox />} />
             <Route path="/mailboxes" element={<Mailboxes />} />
