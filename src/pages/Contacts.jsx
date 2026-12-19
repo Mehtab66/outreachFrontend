@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Upload, Search, Users, Trash2 } from 'lucide-react';
+import { Plus, Upload, Search, Users, Trash2, Sparkles } from 'lucide-react';
 import { api, qs } from '../api.js';
 import { useLoad, Loading, ErrorBox, Empty, Badge, Modal, Field, Pager, useToast, useDebounced } from '../components/ui.jsx';
 import { ImportSummary } from './CampaignDetail.jsx';
@@ -42,7 +42,8 @@ export default function Contacts() {
         <div><h1>Contacts</h1><p>{list.data ? `${list.data.total.toLocaleString()} contacts` : ' '}</p></div>
         <div className="row">
           <button className="btn" onClick={() => setModal('add')}><Plus size={15} />Add contact</button>
-          <button className="btn primary" onClick={() => setModal('import')}><Upload size={15} />Import CSV</button>
+          <button className="btn" onClick={() => setModal('import')}><Upload size={15} />Quick CSV import</button>
+          <button className="btn primary" onClick={() => navigate('/contacts/import')}><Sparkles size={15} />Import with AI</button>
         </div>
       </div>
 
@@ -67,7 +68,7 @@ export default function Contacts() {
       <ErrorBox error={list.error} />
       <div className="card">
         {list.loading && !list.data ? <Loading /> : !rows.length ? (
-          <Empty icon={Users} title="No contacts found" action={<button className="btn primary" onClick={() => setModal('import')}><Upload size={15} />Import CSV</button>}>
+          <Empty icon={Users} title="No contacts found" action={<button className="btn primary" onClick={() => navigate('/contacts/import')}><Sparkles size={15} />Import with AI</button>}>
             Import a CSV with at least an email column.
           </Empty>
         ) : (
