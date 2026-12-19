@@ -16,7 +16,7 @@ export default function Login({ onLogin }) {
     try {
       const { token } = await api.post('/auth/login', { email, password });
       setToken(token);
-      onLogin(await api.get('/auth/me'));
+      await onLogin();
     } catch (err) {
       setError(err);
     } finally {
@@ -34,7 +34,7 @@ export default function Login({ onLogin }) {
         <Field label="Email">
           <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required />
         </Field>
-        <Field label="Password" hint="Set with ADMIN_EMAIL / ADMIN_PASSWORD in server/.env">
+        <Field label="Password">
           <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </Field>
         <button className="btn primary" style={{ width: '100%', height: 38 }} disabled={busy}>

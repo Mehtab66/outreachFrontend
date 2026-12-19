@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Inbox as InboxIcon, RefreshCw } from 'lucide-react';
-import { api } from '../api.js';
+import { api, isSuperAdmin } from '../api.js';
 import { useLoad, Loading, Empty, Badge, useToast } from '../components/ui.jsx';
 import { fullName, fmtDate, timeAgo } from '../utils.js';
 
@@ -17,9 +17,11 @@ export default function Inbox() {
 
   async function open(r) {
     setSel(r.id);
-    if (!r.is_read) {
-      await api.post(`/replies/${r.id}/read`, { read: true });
-      list.setData(list.data.map((x) => (x.id === r.id ? { ...x, is_read: true } : x)));
+    if (!r.is_read && !isSuperAdmin()) {
+      try {
+        await api.post(`/replies/${r.id}/read`, { read: true });
+        list.setData(list.data.map((x) => (x.id === r.id ? { ...x, is_read: true } : x)));
+      } catch { /* not critical */ }
     }
   }
   async function syncNow() {
