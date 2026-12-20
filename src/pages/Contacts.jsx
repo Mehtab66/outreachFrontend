@@ -42,7 +42,7 @@ export default function Contacts() {
         <div><h1>Contacts</h1><p>{list.data ? `${list.data.total.toLocaleString()} contacts` : ' '}</p></div>
         <div className="row">
           <button className="btn" onClick={() => setModal('add')}><Plus size={15} />Add contact</button>
-          <button className="btn" onClick={() => setModal('import')}><Upload size={15} />Quick CSV import</button>
+          <button className="btn" onClick={() => setModal('import')}><Upload size={15} />Quick import (CSV / Excel)</button>
           <button className="btn primary" onClick={() => navigate('/contacts/import')}><Sparkles size={15} />Import with AI</button>
         </div>
       </div>
@@ -69,7 +69,7 @@ export default function Contacts() {
       <div className="card">
         {list.loading && !list.data ? <Loading /> : !rows.length ? (
           <Empty icon={Users} title="No contacts found" action={<button className="btn primary" onClick={() => navigate('/contacts/import')}><Sparkles size={15} />Import with AI</button>}>
-            Import a CSV with at least an email column.
+            Import a CSV or Excel file with at least an email column.
           </Empty>
         ) : (
           <>
@@ -133,12 +133,12 @@ function ImportModal({ onClose, onDone }) {
   if (result) return <Modal title="Import finished" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>Done</button>}><ImportSummary r={result} /></Modal>;
 
   return (
-    <Modal title="Import contacts from CSV" onClose={onClose} footer={<>
+    <Modal title="Import contacts from CSV or Excel" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Cancel</button>
       <button className="btn primary" onClick={submit} disabled={!file || busy}>{busy ? 'Importing…' : 'Import'}</button>
     </>}>
-      <Field label="CSV file" hint="Recognised columns: email (required), first_name, last_name, name, company, title, website, phone. Every other column is saved and usable as a {{variable}}. Existing contacts are updated, not duplicated.">
-        <input className="input" type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files[0])} style={{ paddingTop: 6 }} />
+      <Field label="CSV or Excel (.xlsx) file" hint="Recognised columns: email (required), first_name, last_name, name, company, title, website, phone. Every other column is saved and usable as a {{variable}}. Existing contacts are updated, not duplicated.">
+        <input className="input" type="file" accept=".csv,.tsv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFile(e.target.files[0])} style={{ paddingTop: 6 }} />
       </Field>
       <Field label="Tags (optional, comma separated)"><input className="input" value={tagsText} onChange={(e) => setTagsText(e.target.value)} placeholder="saas, pakistan" /></Field>
       <Field label="Also add to campaign (optional)">
