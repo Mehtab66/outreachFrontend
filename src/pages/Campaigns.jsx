@@ -22,6 +22,7 @@ export default function Campaigns() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [mode, setMode] = useState('template');
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -29,8 +30,15 @@ export default function Campaigns() {
     e?.preventDefault();
     try {
       const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-      const c = await api.post('/campaigns', { name, description, timezone: tz, steps: DEFAULT_STEPS });
-      navigate(`/campaigns/${c.id}?tab=edit`);
+      if (mode === 'manual') {
+        // Only the timing is set here; every contact's emails are written one by one
+        const steps = DEFAULT_STEPS.map((s) => ({ delay_days: s.delay_days, subject: '', body: '', thread_reply: true }));
+        const c = await api.post('/campaigns', { name, description, timezone: tz, kind: 'manual', steps });
+        navigate(`/campaigns/${c.id}`);
+      } else {
+        const c = await api.post('/campaigns', { name, description, timezone: tz, steps: DEFAULT_STEPS });
+        navigate(`/campaigns/${c.id}?tab=edit`);
+      }
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -59,8 +67,8 @@ export default function Campaigns() {
                 const s = c.stats;
                 return (
                   <tr key={c.id} className="clickable" onClick={() => navigate(`/campaigns/${c.id}`)}>
-                    <td><div className="person" style={{ maxWidth: 380 }}><b>{c.name}</b>{c.description && <span className="truncate" style={{ color: 'var(--text-2)' }} title={c.description}>{c.description}</span>}<span>{c.step_count} email{c.step_count === 1 ? '' : 's'} · updated {timeAgo(c.updated_at)}</span></div></td>
-                    <td><div className="row" style={{ gap: 4 }}><CampaignBadge status={c.status} />{c.kind === 'personalized' && <Badge color="violet">personal</Badge>}</div></td>
+                    <td><div className="person" style={{ maxWidth: 380 }}><b>{c.name}</b>{c.description && <span className="truncate" style={{ color: 'var(--text-2)' }} title={c.description}>{c.description}</span>}<span>{c.step_count} email{c.step_count === 1 ? '' : 's'}{c.kind === 'manual' ? ' per contact' : ''} · updated {timeAgo(c.updated_at)}</span></div></td>
+                    <td><div className="row" style={{ gap: 4 }}><CampaignBadge status={c.status} />{c.kind === 'personalized' && <Badge color="violet">personal</Badge>}{c.kind === 'manual' && <Badge color="blue">written by you</Badge>}</div></td>
                     <td className="num">{num(s.enrolled)}</td>
                     <td className="num">{num(s.emails_sent)}</td>
                     <td className="num">{pct(s.opened, s.contacted)}</td>
@@ -83,6 +91,18 @@ export default function Campaigns() {
           <form onSubmit={create}>
             <Field label="Campaign name" hint="Only you see this. e.g. 'SaaS founders — Dec launch'">
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+            </Field>
+            <Field label="How do you want to write the emails?">
+              <div className="choice-list">
+                <label className={`choice ${mode === 'template' ? 'on' : ''}`}>
+                  <input type="radio" name="mode" checked={mode === 'template'} onChange={() => setMode('template')} />
+                  <span><b>One template for everyone</b><small>Write the first email and follow-ups once, with {'{{first_name}}'}, {'{{company}}'} and so on. You can still rewrite them for any single contact.</small></span>
+                </label>
+                <label className={`choice ${mode === 'manual' ? 'on' : ''}`}>
+                  <input type="radio" name="mode" checked={mode === 'manual'} onChange={() => setMode('manual')} />
+                  <span><b>I'll write each contact's emails myself</b><small>For every contact you write their first email and each follow-up by hand. The campaign starts only when all of them are written.</small></span>
+                </label>
+              </div>
             </Field>
             <Field label="What is this campaign for? (optional)" hint="Who you're targeting and what you want from them.">
               <textarea className="textarea" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Agency owners in Dubai — offer a free audit and book a call" />

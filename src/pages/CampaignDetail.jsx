@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Play, Pause, UserPlus, Plus, Trash2, Eye, Save, FlaskConical, Search, Upload, CheckCircle2, Circle, MoreHorizontal, Clock, Pencil, Mail, Send, Target, ExternalLink, Sparkles,
+  ArrowLeft, Play, Pause, UserPlus, Plus, Trash2, Eye, Save, FlaskConical, Search, Upload, CheckCircle2, Circle, MoreHorizontal, Clock, Pencil, Mail, Send, Target, ExternalLink, Sparkles, PenLine, ChevronRight, Undo2,
 } from 'lucide-react';
 import { api, qs } from '../api.js';
 import {
@@ -37,11 +37,14 @@ export default function CampaignDetail() {
   }
 
   const pendingReview = c.sequence_review === 'pending';
+  const manual = c.kind === 'manual';
+  const goNeeds = () => setParams({ tab: 'contacts', filter: 'needs_emails' });
   const checklist = [
-    { ok: c.steps.length > 0, label: 'Write your emails', tab: 'edit' },
+    manual ? { ok: c.steps.length > 0, label: 'Choose how many emails and when they go out', tab: 'edit' } : { ok: c.steps.length > 0, label: 'Write your emails', tab: 'edit' },
     ...(pendingReview ? [{ ok: false, label: 'Review and approve the AI-written emails', tab: 'emails' }] : []),
     { ok: c.mailbox_ids.length > 0, label: 'Choose mailboxes to send from', tab: 'settings' },
     { ok: c.stats.enrolled > 0, label: 'Add contacts', action: () => setAdding(true) },
+    ...(manual ? [{ ok: c.stats.enrolled > 0 && !c.emails_missing, label: c.emails_missing ? `Write the emails for each contact (${c.emails_missing} still to write)` : 'Write the emails for each contact', action: goNeeds }] : []),
   ];
 
   return (
@@ -49,9 +52,9 @@ export default function CampaignDetail() {
       <Link to="/campaigns" className="muted small row" style={{ marginBottom: 10 }}><ArrowLeft size={14} />All campaigns</Link>
       <div className="page-head">
         <div>
-          <div className="row"><h1>{c.name}</h1><CampaignBadge status={c.status} />{c.kind === 'personalized' && <Badge color="violet">personal emails</Badge>}</div>
+          <div className="row"><h1>{c.name}</h1><CampaignBadge status={c.status} />{c.kind === 'personalized' && <Badge color="violet">personal emails</Badge>}{c.kind === 'manual' && <Badge color="blue">written by you</Badge>}</div>
           {c.description && <p style={{ color: 'var(--text)', maxWidth: 720 }}>{c.description}</p>}
-          <p>{c.steps.length} email{c.steps.length === 1 ? '' : 's'} · sends {c.send_days.map((d) => DAYS[d]).join(', ')} {c.start_hour}:00–{c.end_hour}:00 ({c.timezone})</p>
+          <p>{c.steps.length} email{c.steps.length === 1 ? '' : 's'}{c.kind === 'manual' ? ' per contact' : ''} · sends {c.send_days.map((d) => DAYS[d]).join(', ')} {c.start_hour}:00–{c.end_hour}:00 ({c.timezone})</p>
         </div>
         <div className="row">
           <button className="btn" onClick={() => setAdding(true)}><UserPlus size={15} />Add contacts</button>
@@ -69,6 +72,9 @@ export default function CampaignDetail() {
       )}
       {c.kind === 'personalized' && c.approved_waiting > 0 && (
         <Alert type="info">{c.approved_waiting} more contact(s) have approved personal emails for “{c.brief?.name}” but aren't in this campaign yet. <a href="#" onClick={(e) => { e.preventDefault(); setAdding(true); }}>Add them</a></Alert>
+      )}
+      {manual && c.emails_missing > 0 && c.status !== 'draft' && (
+        <Alert type="warn"><b>{c.emails_missing} contact{c.emails_missing === 1 ? '' : 's'} still need{c.emails_missing === 1 ? 's' : ''} emails written.</b> Nothing is sent to them until you write them{c.status === 'active' ? ' (they wait, everyone else keeps going)' : ''}. <a href="#" onClick={(e) => { e.preventDefault(); goNeeds(); }}>Write them →</a></Alert>
       )}
       {c.status === 'completed' && <Alert type="ok">Everyone in this campaign has finished the sequence. Add more contacts to start it again.</Alert>}
       {c.status === 'draft' && (
@@ -91,7 +97,7 @@ export default function CampaignDetail() {
           ['emails', `Emails (${c.steps.length})`],
           ['sent', `Sent emails (${num(c.stats.emails_sent)})`],
           ['contacts', `Contacts (${num(c.stats.enrolled)})`],
-          ['edit', 'Edit sequence'],
+          ['edit', manual ? 'Timing' : 'Edit sequence'],
           ['settings', 'Settings'],
         ].map(([k, l]) => (
           <button key={k} className={`tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>
@@ -99,9 +105,9 @@ export default function CampaignDetail() {
       </div>
 
       {tab === 'overview' && <Overview c={c} goTo={setTab} />}
-      {tab === 'emails' && <EmailsTab c={c} goTo={(t, extra) => setParams({ tab: t, ...(extra || {}) })} onApproved={(d) => campaign.setData({ ...c, ...d })} />}
+      {tab === 'emails' && <EmailsTab goNeeds={goNeeds} c={c} goTo={(t, extra) => setParams({ tab: t, ...(extra || {}) })} onApproved={(d) => campaign.setData({ ...c, ...d })} />}
       {tab === 'sent' && <SentTab c={c} initialStep={params.get('step') || ''} />}
-      {tab === 'contacts' && <ContactsTab c={c} onChange={campaign.reload} onAdd={() => setAdding(true)} />}
+      {tab === 'contacts' && <ContactsTab key={params.get('filter') || 'all'} c={c} initialFilter={params.get('filter') || 'all'} onChange={campaign.reload} onAdd={() => setAdding(true)} />}
       {(tab === 'edit' || tab === 'sequence') && <SequenceTab c={c} onSaved={(d) => campaign.setData({ ...c, ...d })} />}
       {tab === 'settings' && <SettingsTab c={c} onSaved={(d) => campaign.setData({ ...c, ...d })} />}
 
@@ -151,7 +157,7 @@ function Overview({ c, goTo }) {
               <dt>Status</dt><dd><CampaignBadge status={c.status} />{c.paused_reason && c.status === 'paused' ? <span className="faint small"> · {c.paused_reason}</span> : null}</dd>
               <dt>Created</dt><dd>{fmtDate(c.created_at)}</dd>
               <dt>Last updated</dt><dd>{fmtDate(c.updated_at)}</dd>
-              <dt>Type</dt><dd>{c.kind === 'personalized' ? 'Personal emails (each contact gets their own approved emails)' : 'Same sequence for everyone'}</dd>
+              <dt>Type</dt><dd>{c.kind === 'personalized' ? 'Personal emails (each contact gets their own approved emails)' : c.kind === 'manual' ? 'Written by you (every contact gets the emails you wrote for them)' : 'Same sequence for everyone'}</dd>
               <dt>Brief</dt><dd>{c.brief ? <Link to="/ai?tab=briefs">{c.brief.name}</Link> : <span className="faint">none</span>}</dd>
               <dt>Sending from</dt><dd>{c.mailboxes?.length ? c.mailboxes.map((m) => <div key={m.id}>{m.from_name ? `${m.from_name} <${m.email}>` : m.email}{m.last_error && <Badge color="red">error</Badge>}</div>) : <span className="faint">No mailbox selected</span>}</dd>
               <dt>Sending days</dt><dd>{c.send_days.map((d) => DAYS[d]).join(', ') || '—'}</dd>
@@ -174,7 +180,7 @@ function Overview({ c, goTo }) {
                   const r = (c.step_stats || []).find((x) => x.step_number === st.step_number) || {};
                   return (
                     <tr key={st.id} className="clickable" onClick={() => goTo('emails')}>
-                      <td><div className="person"><b className="truncate" style={{ maxWidth: 220 }}>{c.kind === 'personalized' ? (i === 0 ? 'Personal first email' : `Personal follow-up ${i}`) : stepSubject(c, st)}</b><span>#{st.step_number} · {stepTiming(st, i)}</span></div></td>
+                      <td><div className="person"><b className="truncate" style={{ maxWidth: 220 }}>{c.kind !== 'standard' ? (i === 0 ? (c.kind === 'manual' ? 'First email' : 'Personal first email') : (c.kind === 'manual' ? `Follow-up ${i}` : `Personal follow-up ${i}`)) : stepSubject(c, st)}</b><span>#{st.step_number} · {stepTiming(st, i)}</span></div></td>
                       <td className="num">{num(r.sent)}</td>
                       <td className="num">{pct(r.opened, r.sent)}</td>
                       <td className="num">{pct(r.clicked, r.sent)}</td>
@@ -222,7 +228,7 @@ const stepSubject = (c, st) => (st.step_number > 1 && st.thread_reply ? `Re: ${c
 const stepTiming = (st, i) => (i === 0 ? (st.delay_days ? `${st.delay_days} day(s) after adding` : 'Right away') : `${st.delay_days} day(s) later, if no reply`);
 
 /* ================= Emails in the campaign (read-only list) ================= */
-function EmailsTab({ c, goTo, onApproved }) {
+function EmailsTab({ c, goTo, onApproved, goNeeds }) {
   const [preview, setPreview] = useState(null);
   const [approving, setApproving] = useState(false);
   const toast = useToast();
@@ -232,6 +238,24 @@ function EmailsTab({ c, goTo, onApproved }) {
   }
   async function open(step) {
     try { setPreview({ step, ...(await api.get(`/campaigns/${c.id}/preview?step=${step}`)) }); } catch (err) { toast(err.message, 'error'); }
+  }
+  if (c.kind === 'manual') {
+    const written = c.stats.enrolled - (c.emails_missing || 0);
+    return (
+      <>
+        <Alert type="info">In this campaign <b>you write every email yourself</b>: the first email and each follow-up, separately for every contact. Open a contact on the <b>Contacts</b> tab and click <b>Write emails</b>.</Alert>
+        <div className="stats" style={{ gridTemplateColumns: 'repeat(3, minmax(0,1fr))' }}>
+          <Stat icon={PenLine} label="Emails per contact" value={c.steps.length} sub={c.steps.map((s, i) => (i === 0 ? 'first' : `+${s.delay_days}d`)).join(' · ')} />
+          <Stat icon={CheckCircle2} label="Contacts ready" value={num(Math.max(0, written))} sub={`of ${num(c.stats.enrolled)} in this campaign`} />
+          <Stat icon={Circle} label="Still to write" value={num(c.emails_missing || 0)} sub={c.emails_missing ? 'not sent until written' : 'all done'} />
+        </div>
+        <div className="row">
+          {c.emails_missing > 0 && <button className="btn primary" onClick={goNeeds}><PenLine size={15} />Write the missing emails</button>}
+          <button className="btn" onClick={() => goTo('contacts')}>All contacts</button>
+          <button className="btn ghost" onClick={() => goTo('edit')}><Clock size={15} />Change timing</button>
+        </div>
+      </>
+    );
   }
   if (c.kind === 'personalized') {
     return (
@@ -483,8 +507,10 @@ const FILTERS = [
   ['unsubscribed', 'Unsubscribed', 'unsubscribed'], ['completed', 'Finished', 'completed'], ['failed', 'Failed', 'failed'],
 ];
 
-function ContactsTab({ c, onChange, onAdd }) {
-  const [filter, setFilter] = useState('all');
+function ContactsTab({ c, onChange, onAdd, initialFilter = 'all' }) {
+  const [filter, setFilter] = useState(initialFilter);
+  const [writing, setWriting] = useState(null); // index into the current page
+  const manual = c.kind === 'manual';
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const q = useDebounced(search);
@@ -506,7 +532,7 @@ function ContactsTab({ c, onChange, onAdd }) {
     <>
       <div className="row wrap mb">
         <div className="chips">
-          {FILTERS.map(([k, label, statKey]) => (
+          {[...FILTERS.slice(0, 1), ...(manual ? [['needs_emails', 'Needs emails']] : [['own_emails', 'Own emails']]), ...FILTERS.slice(1)].map(([k, label, statKey]) => (
             <button key={k} className={`chip ${filter === k ? 'on' : ''}`} onClick={() => { setFilter(k); setPage(1); }}>
               {label}{statKey && <span className="n">{num(c.stats[statKey])}</span>}
             </button>
@@ -528,7 +554,7 @@ function ContactsTab({ c, onChange, onAdd }) {
             <div className="table-wrap">
               <table>
                 <thead><tr>
-                  <th>Contact</th><th>Status</th><th>Progress</th><th>Last sent</th><th>Next email</th>
+                  <th>Contact</th><th>Status</th><th>Emails</th><th>Progress</th><th>Last sent</th><th>Next email</th>
                   <th className="num">Opens</th><th className="num">Clicks</th><th>Sending from</th><th />
                 </tr></thead>
                 <tbody>
@@ -539,6 +565,21 @@ function ContactsTab({ c, onChange, onAdd }) {
                         <Badge status={e.status} />
                         {e.replied_at && e.status !== 'replied' && <> <Badge color="green">replied</Badge></>}
                         {e.status === 'bounced' && e.bounce_reason && <div className="faint small truncate" style={{ maxWidth: 200 }} title={e.bounce_reason}>{e.bounce_reason}</div>}
+                      </td>
+                      <td className="nowrap">
+                        {manual ? (
+                          e.needs_emails
+                            ? <>
+                                <button className="btn sm primary" onClick={() => setWriting(list.data.rows.indexOf(e))}><PenLine size={13} />Write emails</button>
+                                {e.own_steps > 0 && <div className="faint small">{e.own_steps} of {total} written</div>}
+                              </>
+                            : <button className="btn sm ghost" onClick={() => setWriting(list.data.rows.indexOf(e))} title="View or edit"><CheckCircle2 size={14} color="var(--green)" />Written</button>
+                        ) : (
+                          e.own_steps
+                            ? <button className="btn sm ghost" onClick={() => setWriting(list.data.rows.indexOf(e))}><PenLine size={13} />Own ({e.own_steps}/{total})</button>
+                            : <button className="btn sm ghost faint" onClick={() => setWriting(list.data.rows.indexOf(e))} title="Rewrite this person's emails yourself">{c.kind === 'personalized' ? 'Personal' : 'Template'}</button>
+                        )}
+                        {e.waiting_for_emails && <div className="faint small">waiting for you</div>}
                       </td>
                       <td className="nowrap">{e.current_step} / {total}</td>
                       <td className="nowrap" title={fmtDate(e.last_sent_at)}>{timeAgo(e.last_sent_at)}</td>
@@ -552,6 +593,7 @@ function ContactsTab({ c, onChange, onAdd }) {
                         <button className="icon-btn" onClick={() => setMenu(menu === e.id ? null : e.id)}><MoreHorizontal size={16} /></button>
                         {menu === e.id && (
                           <RowMenu onClose={() => setMenu(null)} items={[
+                            [manual ? 'Write / edit emails' : 'Write own emails for this person', () => { setMenu(null); setWriting(list.data.rows.indexOf(e)); }],
                             e.status === 'active' && ['Pause for this person', () => act(e, 'pause')],
                             ['paused', 'failed', 'stopped'].includes(e.status) && ['Resume', () => act(e, 'resume')],
                             !e.replied_at && ['Mark as replied (stops follow-ups)', () => act(e, 'mark-replied')],
@@ -568,7 +610,95 @@ function ContactsTab({ c, onChange, onAdd }) {
           </>
         )}
       </div>
+      {writing !== null && list.data?.rows[writing] && (
+        <WriteEmailsModal
+          c={c}
+          enrollment={list.data.rows[writing]}
+          position={{ index: writing, count: list.data.rows.length }}
+          onNext={writing < list.data.rows.length - 1 ? () => setWriting(writing + 1) : null}
+          onClose={() => { setWriting(null); list.reload(); onChange(); }}
+        />
+      )}
     </>
+  );
+}
+
+/* ================= Write one contact's emails yourself ================= */
+function WriteEmailsModal({ c, enrollment, position, onNext, onClose }) {
+  const data = useLoad(() => api.get(`/campaigns/${c.id}/enrollments/${enrollment.id}/emails`), [enrollment.id]);
+  const [steps, setSteps] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const toast = useToast();
+  const manual = c.kind === 'manual';
+
+  useEffect(() => {
+    if (data.data) setSteps(data.data.steps.map((st) => ({ subject: st.own?.subject || '', body: st.own?.body || '' })));
+    setError(null);
+  }, [data.data]);
+
+  const set = (i, patch) => setSteps(steps.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  async function save(andNext) {
+    setBusy(true); setError(null);
+    try {
+      const r = await api.put(`/campaigns/${c.id}/enrollments/${enrollment.id}/emails`, { steps });
+      toast(manual && !r.complete ? `Saved ${r.own_steps} of ${r.total} emails for ${enrollment.email}. Nothing is sent to them until all are written.` : `Saved emails for ${enrollment.email}`);
+      if (andNext && onNext) onNext(); else onClose();
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  }
+
+  const d = data.data;
+  const name = d ? fullName(d.contact) : enrollment.email;
+  return (
+    <Modal wide title={`Emails for ${name}`} onClose={onClose} footer={<>
+      <span className="faint small" style={{ marginRight: 'auto' }}>Contact {position.index + 1} of {position.count} on this page</span>
+      <button className="btn" onClick={onClose}>Cancel</button>
+      <button className="btn" disabled={busy || !steps} onClick={() => save(false)}><Save size={15} />Save</button>
+      {onNext && <button className="btn primary" disabled={busy || !steps} onClick={() => save(true)}>Save &amp; next contact<ChevronRight size={15} /></button>}
+    </>}>
+      {data.loading || !steps ? <Loading /> : data.error ? <ErrorBox error={data.error} /> : (
+        <>
+          <div className="row mb" style={{ gap: 6 }}>
+            <span className="muted">{d.contact.email}</span>
+            {d.contact.title && <span className="faint">· {d.contact.title}</span>}
+            {d.contact.company && <span className="faint">· {d.contact.company}</span>}
+          </div>
+          {manual
+            ? <p className="muted small" style={{ marginTop: 0 }}>Write every email for this person (you can save and finish later; nothing is sent to them until all are written). Follow-ups only go out if they haven't replied. You can still use {'{{first_name}}'} and other variables if you like.</p>
+            : <p className="muted small" style={{ marginTop: 0 }}>Leave an email empty to send the {c.kind === 'personalized' ? 'approved personal' : 'template'} version (shown in grey). Write something to send your own version to this person only.</p>}
+          <ErrorBox error={error} />
+          {d.steps.map((st, i) => {
+            const label = i === 0 ? 'First email' : `Follow-up ${i}`;
+            const when = i === 0 ? (st.delay_days ? `${st.delay_days} day(s) after being added` : 'right away') : `${st.delay_days} day(s) later, if no reply`;
+            if (st.sent) {
+              return (
+                <div key={i} className="own-step sent">
+                  <div className="own-step-head"><div className="step-num">{i + 1}</div><b>{label}</b><Badge color="green">sent {timeAgo(st.sent.sent_at)}</Badge></div>
+                  <div className="small"><b>{st.sent.subject}</b></div>
+                  <div className="faint small">Already sent, so it can't be changed.</div>
+                </div>
+              );
+            }
+            const tpl = st.template;
+            return (
+              <div key={i} className="own-step">
+                <div className="own-step-head">
+                  <div className="step-num">{i + 1}</div><b>{label}</b><span className="faint small">{when}</span>
+                  <div className="spacer" />
+                  {!manual && tpl && !steps[i].body && <button className="btn sm ghost" onClick={() => set(i, { subject: st.needs_subject ? tpl.subject : '', body: tpl.body })}><Pencil size={13} />Start from {c.kind === 'personalized' ? 'their email' : 'template'}</button>}
+                  {!manual && steps[i].body && <button className="btn sm ghost" onClick={() => set(i, { subject: '', body: '' })}><Undo2 size={13} />Use {c.kind === 'personalized' ? 'their email' : 'template'}</button>}
+                </div>
+                {st.needs_subject
+                  ? <input className="input mb" placeholder={tpl?.subject ? `Subject (template: ${tpl.subject})` : 'Subject'} value={steps[i].subject} onChange={(e) => set(i, { subject: e.target.value })} />
+                  : <div className="faint small mb">Sent as a reply in the same thread (subject “Re: …”).</div>}
+                <textarea className="textarea" rows={i === 0 ? 7 : 5} placeholder={tpl?.body || (i === 0 ? `Hi ${d.contact.first_name || 'there'},\n\n…` : 'Write this follow-up…')} value={steps[i].body} onChange={(e) => set(i, { body: e.target.value })} />
+              </div>
+            );
+          })}
+        </>
+      )}
+    </Modal>
   );
 }
 
@@ -590,16 +720,18 @@ function RowMenu({ items, onClose }) {
 
 /* ================= Sequence editor ================= */
 function SequenceTab({ c, onSaved }) {
-  if (c.kind === 'personalized') return <PersonalTiming c={c} onSaved={onSaved} />;
+  if (c.kind !== 'standard') return <PersonalTiming c={c} onSaved={onSaved} />;
   return <TemplateSequence c={c} onSaved={onSaved} />;
 }
 
 function PersonalTiming({ c, onSaved }) {
+  const manual = c.kind === 'manual';
   const [delays, setDelays] = useState(c.steps.map((s) => s.delay_days));
   const toast = useToast();
   async function save() {
     try {
-      const d = await api.put(`/campaigns/${c.id}`, { steps: c.steps.map((s, i) => ({ ...s, delay_days: delays[i] })) });
+      const steps = delays.map((d, i) => ({ ...(c.steps[i] || { subject: '', body: '', thread_reply: true }), delay_days: d }));
+      const d = await api.put(`/campaigns/${c.id}`, { steps });
       onSaved(d); toast('Timing saved');
     } catch (err) { toast(err.message, 'error'); }
   }
@@ -607,16 +739,23 @@ function PersonalTiming({ c, onSaved }) {
     <div className="card" style={{ maxWidth: 640 }}>
       <div className="card-head"><h2>Timing</h2></div>
       <div className="card-body">
-        <p className="muted" style={{ marginTop: 0 }}>The text of each email is personal and approved per contact in <Link to="/ai?tab=emails">AI research → Personal emails</Link>. Here you only set when each one goes out.</p>
-        {c.steps.map((st, i) => (
-          <div key={st.id} className="row" style={{ marginBottom: 10 }}>
+        {manual
+          ? <p className="muted" style={{ marginTop: 0 }}>You write the text of every email per contact (Contacts tab → <b>Write emails</b>). Here you choose how many follow-ups there are and when each one goes out. Follow-ups stop as soon as someone replies.</p>
+          : <p className="muted" style={{ marginTop: 0 }}>The text of each email is personal and approved per contact in <Link to="/ai?tab=emails">AI research → Personal emails</Link>. Here you only set when each one goes out.</p>}
+        {delays.map((delay, i) => (
+          <div key={i} className="row" style={{ marginBottom: 10 }}>
             <div className="step-num">{i + 1}</div>
             <b style={{ width: 150 }}>{i === 0 ? 'First email' : `Follow-up ${i}`}</b>
-            <input className="input" type="number" min="0" style={{ width: 80 }} value={delays[i]} onChange={(e) => setDelays(delays.map((d, j) => (j === i ? Number(e.target.value) : d)))} />
+            <input className="input" type="number" min="0" style={{ width: 80 }} value={delay} onChange={(e) => setDelays(delays.map((d, j) => (j === i ? Number(e.target.value) : d)))} />
             <span className="muted small">{i === 0 ? 'days after being added' : 'days after the previous email, if no reply'}</span>
+            {manual && i > 0 && i === delays.length - 1 && <button className="icon-btn" title="Remove this follow-up" onClick={() => setDelays(delays.slice(0, -1))}><Trash2 size={15} /></button>}
           </div>
         ))}
-        <button className="btn primary mt" onClick={save}><Save size={15} />Save timing</button>
+        <div className="row mt">
+          {manual && delays.length < 10 && <button className="btn" onClick={() => setDelays([...delays, 3])}><Plus size={15} />Add a follow-up</button>}
+          <button className="btn primary" onClick={save}><Save size={15} />Save timing</button>
+        </div>
+        {manual && delays.length > c.steps.length && <p className="faint small">After saving, write the new follow-up for each contact too.</p>}
       </div>
     </div>
   );
@@ -956,13 +1095,13 @@ function AddContactsModal({ c, onClose, onDone }) {
       <button className="btn primary" disabled={busy || (mode === 'csv' && !file) || (mode === 'tag' && !tag)} onClick={submit}>{busy ? 'Adding…' : 'Add contacts'}</button>
     </>}>
       <div className="chips mb">
-        <button className={`chip ${mode === 'csv' ? 'on' : ''}`} onClick={() => setMode('csv')}><Upload size={13} />Upload CSV</button>
+        <button className={`chip ${mode === 'csv' ? 'on' : ''}`} onClick={() => setMode('csv')}><Upload size={13} />Upload CSV / Excel</button>
         <button className={`chip ${mode === 'tag' ? 'on' : ''}`} onClick={() => setMode('tag')}>By tag</button>
         <button className={`chip ${mode === 'all' ? 'on' : ''}`} onClick={() => setMode('all')}>All contacts</button>
       </div>
       {mode === 'csv' && <>
-        <Field label="CSV file" hint="Needs an email column. first_name, last_name, company, title, website are recognised automatically; any other column becomes a {{variable}}.">
-          <input className="input" type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files[0])} style={{ paddingTop: 6 }} />
+        <Field label="CSV or Excel (.xlsx) file" hint="Needs an email column. first_name, last_name, company, title, website are recognised automatically; any other column becomes a {{variable}}.">
+          <input className="input" type="file" accept=".csv,.tsv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => setFile(e.target.files[0])} style={{ paddingTop: 6 }} />
         </Field>
         <Field label="Tag these contacts (optional)"><input className="input" value={importTag} onChange={(e) => setImportTag(e.target.value)} placeholder="e.g. saas-founders" /></Field>
       </>}

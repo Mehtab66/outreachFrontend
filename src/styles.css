@@ -359,3 +359,18 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .viewing-bar { display: flex; align-items: center; gap: 10px; padding: 10px 44px; background: var(--amber-soft); border-bottom: 1px solid var(--amber-border); color: var(--amber-text); font-size: 13px; position: sticky; top: 0; z-index: 20; }
 .viewing-bar .btn { color: var(--text); }
 code.secret { font-size: 14px; padding: 4px 8px; user-select: all; }
+
+/* ---------- Choice cards (radio) ---------- */
+.choice-list { display: grid; gap: 8px; }
+.choice { display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; background: var(--surface); }
+.choice:hover { border-color: var(--border-strong, var(--text-3)); }
+.choice.on { border-color: var(--accent); background: var(--accent-soft); }
+.choice input { margin-top: 3px; accent-color: var(--accent); }
+.choice b { display: block; font-size: 13.5px; }
+.choice small { display: block; color: var(--text-2); font-size: 12.5px; margin-top: 2px; line-height: 1.45; }
+
+/* ---------- Write a contact's own emails ---------- */
+.own-step { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: var(--surface); }
+.own-step-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.own-step.sent { background: var(--surface-2, var(--bg)); }
+.own-step .sent-body { white-space: pre-wrap; font-size: 13px; color: var(--text-2); max-height: 140px; overflow: auto; }
